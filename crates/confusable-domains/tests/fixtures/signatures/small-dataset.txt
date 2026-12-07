@@ -1,0 +1,16 @@
+confusable-domains-data
+format-version 1
+dataset-version 3
+unicode-version 17.0.0
+[confusables]
+0031;006C
+0153;006F 0065
+0430;0061
+[idna2008]
+0000..002C;DISALLOWED
+002D..002D;PVALID
+002E..002F;DISALLOWED
+0030..0039;PVALID
+003A..0060;DISALLOWED
+0061..007A;PVALID
+007B..10FFFF;UNASSIGNED
