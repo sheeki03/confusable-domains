@@ -8,6 +8,21 @@ This repository includes material from third parties:
 
 ---
 
+tirith — the baseline, and the code ported from it
+  Files:   baseline/tirith-v0.5.0/ and
+           crates/confusable-domains/src/legacy.rs with the tests in
+           crates/confusable-domains/src/legacy/
+  Source:  https://github.com/sheeki03/tirith at release v0.5.0, commit
+           474eb36e848db48df42dd3522900ebf1dfb938b3
+  Licence: GNU Affero General Public License, version 3 only, as in
+           tirith. See LICENSE.
+  Note:    The files under baseline/ are unchanged copies. The legacy
+           module is a port of parts of them. BASELINE.md lists the files
+           and says where each function is now, and AUTHORSHIP.md records
+           who wrote them.
+
+---
+
 Unicode, Inc. — confusables.txt (subset)
   File:    baseline/tirith-v0.5.0/crates/tirith-core/assets/data/confusables.txt
   Source:  https://www.unicode.org/Public/security/latest/confusables.txt
