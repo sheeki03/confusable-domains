@@ -13,3 +13,20 @@ Unicode, Inc. — confusables.txt (subset)
   Source:  https://www.unicode.org/Public/security/latest/confusables.txt
   Licence: Unicode License v3. See LICENSES/Unicode-3.0.txt.
   Note:    A hand-picked subset in tirith's own two-column format.
+
+---
+
+Unicode, Inc. — Unicode 17.0.0 data files
+  Files:   data/sources/unicode/ and the dataset generated from them in
+           crates/confusable-domains/data/
+  Source:  https://www.unicode.org/Public/17.0.0/
+  Licence: Unicode License v3. See LICENSES/Unicode-3.0.txt.
+
+---
+
+IANA — IDNA derived-property tables (Unicode 6.3.0, 11.0.0, 12.0.0)
+  Files:   data/sources/iana/
+  Source:  https://www.iana.org/assignments/idna-tables-12.0.0/ and the
+           6.3.0 and 11.0.0 equivalents
+  Licence: CC0 1.0 Universal. See LICENSES/CC0-1.0.txt.
+  Note:    Used by the test suites only; not part of the published crate.

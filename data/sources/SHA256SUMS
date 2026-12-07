@@ -1,0 +1,9 @@
+6eef4603315b269bb274d0784b84ff0b0a4250cbb589d6c53fcaf3003fde2cee  iana/11.0.0/idna-tables-properties.csv
+160b72e33a377a84253393c572dc338879f39b93beccbb9cb9baebbf4d6dd743  iana/12.0.0/idna-tables-properties.csv
+eb08fbabf784207245d2c50d510c515d84dac3dbe7038ffc053a07271858dc75  iana/6.3.0/idna-tables-properties.csv
+e4a7526a8a37539c0defa4da25f5dbf77d0212a14d4762d455cadea608a8921c  unicode/17.0.0/idna/Idna2008.txt
+87f05505dc026fdb2bff16132bdc68a8014675836882a9a2b1844540ad3be382  unicode/17.0.0/idna/IdnaMappingTable.txt
+beb5d0be20e896189b03209a82fdc34f06351502bbd4b8e2523583fc2954d9cf  unicode/17.0.0/idna/IdnaTestV2.txt
+091c7f82fc39ef208faf8f94d29c244de99254675e09de163160c810d13ef22a  unicode/17.0.0/security/confusables.txt
+dadbaf38a0d0246e5b805bf8725cb81b7c621f93d030595635f5ba2c2f179428  unicode/17.0.0/ucd/BidiBrackets.txt
+e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96  unicode/LICENSE.txt
