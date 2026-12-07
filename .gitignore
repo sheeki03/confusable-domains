@@ -3,3 +3,7 @@
 *.key
 *.sec
 .DS_Store
+# What cargo-fuzz writes next to the fuzz targets: failing inputs and
+# coverage data. The corpus in fuzz/corpus is committed.
+/fuzz/artifacts/
+/fuzz/coverage/

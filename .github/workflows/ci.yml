@@ -98,10 +98,10 @@ jobs:
       - run: cargo test -p confusable-domains -p conformance
 
   # Licences, advisories, bans and sources, for every lock file in the
-  # repository: the workspace's, and that of the generator of the signature
-  # fixtures, a crate outside the workspace. The generator has a
-  # configuration of its own, which is the workspace's with what that tree
-  # needs besides.
+  # repository: the workspace's, and those of the two crates outside the
+  # workspace, the fuzz crate and the generator of the signature fixtures.
+  # Each of the two has a configuration of its own, which is the workspace's
+  # with what that tree needs besides.
   deny:
     name: Cargo Deny
     runs-on: ubuntu-latest
@@ -116,5 +116,7 @@ jobs:
       - run: cargo install cargo-deny --version "$CARGO_DENY_VERSION" --locked
       - name: The workspace
         run: cargo deny check
+      - name: The fuzz crate
+        run: cargo deny --manifest-path fuzz/Cargo.toml --config fuzz/deny.toml check
       - name: The generator of the signature fixtures
         run: cargo deny --manifest-path tools/sig-fixtures/Cargo.toml --config tools/sig-fixtures/deny.toml check

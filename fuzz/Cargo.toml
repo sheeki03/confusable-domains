@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# The fuzz targets, run with cargo-fuzz. See README.md in this directory.
+#
+# This crate is not a member of the repository's workspace. It needs a nightly
+# compiler and libFuzzer, and the workspace builds with stable Rust and with
+# Rust 1.83. It has its own lock file, which is committed.
+
+[package]
+name = "confusable-domains-fuzz"
+version = "0.0.0"
+edition = "2021"
+description = "Fuzz targets for confusable-domains"
+license = "AGPL-3.0-only"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+confusable-domains = { path = "../crates/confusable-domains" }
+libfuzzer-sys = "0.4.13"
+
+# A workspace of its own, so that cargo does not look for one above it.
+[workspace]
+
+[[bin]]
+name = "dataset_parser"
+path = "fuzz_targets/dataset_parser.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dataset_signature"
+path = "fuzz_targets/dataset_signature.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "punycode"
+path = "fuzz_targets/punycode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "uts46"
+path = "fuzz_targets/uts46.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "idna2008"
+path = "fuzz_targets/idna2008.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "skeleton"
+path = "fuzz_targets/skeleton.rs"
+test = false
+doc = false
+bench = false
