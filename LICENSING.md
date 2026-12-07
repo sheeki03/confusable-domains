@@ -23,6 +23,11 @@ it, and `*.md` is every file with that ending, in any directory.
 The published crate contains source code, its README and the generated
 dataset, so its licence expression is `AGPL-3.0-only AND Unicode-3.0`.
 
+A published crate holds only the files in its own directory. So
+`crates/confusable-domains/` has copies of `LICENSE`, `NOTICE` and
+`LICENSES/Unicode-3.0.txt`, and `conformance/tests/crate_licence_files.rs`
+fails if a copy differs from the file at the root.
+
 The dataset has no hand-made entries. If curated entries are ever added, they
 will be under CC BY 4.0 and listed here and in the dataset's manifest.
 
