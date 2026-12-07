@@ -89,3 +89,26 @@ Unicode, Inc. — UTS #39 examples and ICU test vectors
            test vectors and as examples only. No text of either is
            reproduced. Some of the standard's example strings are part of
            the published crate; ICU's expected results are not.
+
+---
+
+Internet Engineering Task Force (IETF) — RFC 5890, RFC 5891, RFC 5892
+and RFC 5893, the IDNA2008 specifications
+  Files:   conformance/tests/rfc5892_derived_property.rs and
+           crates/confusable-domains/src/idna2008/
+  Source:  https://www.rfc-editor.org/rfc/rfc5890, rfc5891, rfc5892 and
+           rfc5893
+  Licence: Copyright (c) 2010 IETF Trust and the persons identified as
+           the document authors. All rights reserved. The documents are
+           subject to BCP 78 and the IETF Trust's Legal Provisions
+           Relating to IETF Documents,
+           http://trustee.ietf.org/license-info. Code components taken
+           from them are under the Simplified BSD License set forth in
+           section 4.c of those provisions.
+  Note:    The test file holds one code component: the Exceptions table
+           of RFC 5892 section 2.6, with the licence notice the
+           provisions give for that. It is not part of the published
+           crate. The library quotes sentences and the rule sets of RFC
+           5892 appendix A in comments and documentation, each with the
+           RFC and section it comes from, and uses the code points of the
+           two example words of RFC 5893 section 4 as test vectors.
