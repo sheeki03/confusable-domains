@@ -109,6 +109,40 @@ own version number, recorded in each dataset release.
   Unicode 17.0.0: it compares General_Category Unassigned with the dataset's
   UNASSIGNED for every code point and the bracket pairs with
   `BidiBrackets.txt`.
+- The `skeleton` module: `internal_skeleton`, `bidi_skeleton` and `skeleton`,
+  the internalSkeleton, bidiSkeleton and skeleton of UTS #39 section 4, for
+  Unicode 17.0.0. The prototypes come from a `Dataset`. `bidi_skeleton`
+  takes a `Direction`, which is left to right, right to left or first
+  strong, and puts each paragraph in the order it is displayed in before it
+  takes the skeleton. The embedding levels and the reordering are those of
+  the `unicode-bidi` crate over ICU4X's Bidi_Class; putting combining marks
+  back after their bases and mirroring, rules L3 and L4 of the Bidirectional
+  Algorithm, are done in this crate. A mark looks past a character that
+  rule X9 removes, such as a joiner, for its base, and such a character with
+  no mark stays where the reordering put it. `skeleton` is
+  `bidi_skeleton` for the left-to-right direction. A skeleton is a key for
+  comparison only, and a domain name is to be compared label by label.
+- Two places where the `skeleton` module does not follow the text of
+  UTS #39. The reordering is skipped only for the left-to-right direction
+  and only when no character has Bidi_Class R, AL, AN, RLE, RLO or RLI; the
+  condition UTS #39 gives, no character of class R or AL, also holds for
+  strings that are reordered, such as Arabic-Indic digits around a hyphen.
+  And the skeleton of a skeleton is not always that skeleton: with the
+  17.0.0 data this fails for 13 code points, which the documentation lists.
+- The `uts39_skeleton` conformance suite. By the method of ICU's own test,
+  of the 6,565 mappings of `confusables.txt` 17.0.0 the 1,065 whose source
+  is not in Normalization Form D and the one whose source is default
+  ignorable are skipped, and each of the other 5,499 gives the expected
+  skeleton. The suite also has the examples of UTS #39 section 4 with every
+  intermediate sequence of the worked example, ICU's four vectors for the
+  bidirectional skeleton, and the 13 code points for which the internal
+  skeleton is not idempotent, as an exact list.
+- Property tests of the `skeleton` module on generated strings: in a
+  left-to-right context a string without the six classes is displayed in
+  the order it is stored in, so skipping the reordering is safe; the strings
+  that UTS #39's condition would let through are reordered; and for any
+  string and direction the display order is a rearrangement that agrees
+  with `unicode-bidi` paragraph by paragraph.
 
 ## [0.0.1]
 
