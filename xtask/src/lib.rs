@@ -34,6 +34,8 @@ pub mod report;
 #[cfg(test)]
 mod repository;
 pub mod sources;
+#[cfg(test)]
+mod workflows;
 
 /// The workspace root: the parent of this crate's directory.
 pub fn workspace_root() -> PathBuf {
