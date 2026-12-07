@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# cargo-deny configuration for the fuzz crate. The crate is outside the
+# workspace and has a lock file of its own, so the workspace's deny.toml does
+# not reach it. Run from the root of the repository:
+#
+#   cargo deny --manifest-path fuzz/Cargo.toml --config fuzz/deny.toml check
+#
+# The rules are those of the workspace's deny.toml, with one licence more for
+# one crate.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+ignore = []
+
+[licenses]
+version = 2
+# As in the workspace: its own licence, and what the dependency tree uses.
+allow = [
+    "AGPL-3.0-only",
+    "Apache-2.0",
+    "MIT",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.9
+# libfuzzer-sys is "(MIT OR Apache-2.0) AND NCSA": its own code is under the
+# first two, and the LLVM libFuzzer sources it compiles in are under the
+# University of Illinois/NCSA Open Source License. It is linked into the fuzz
+# targets and never into the library. The licence is allowed for this crate
+# and for no other.
+exceptions = [{ allow = ["NCSA"], crate = "libfuzzer-sys" }]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

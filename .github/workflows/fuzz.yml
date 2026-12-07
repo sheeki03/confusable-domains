@@ -1,0 +1,194 @@
+name: Fuzz
+
+# The fuzz targets are in fuzz/. fuzz/README.md says what each one asserts,
+# and docs/conformance.md, section 11, says when they run:
+#
+# - "Replay the committed corpus" runs on every pull request and is the check
+#   to require for a merge. It runs the committed inputs and generates
+#   nothing, so it gives the same result every time.
+# - "Fuzz each target for 60 seconds" runs on every pull request and is
+#   informational: a failure it finds is reported and never fails the job.
+# - "Fuzz each target for 10 minutes" runs every night, starts from the corpus
+#   the nights before built up, and fails the run when a target fails.
+#
+# Every job uses one nightly toolchain, pinned to a date, the committed
+# fuzz/Cargo.lock and one version of cargo-fuzz. All of them call
+# fuzz/fuzz.sh, which a developer can run in the same way.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Every night at 03:17 UTC.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: fuzz-${{ github.event_name }}-${{ github.ref }}
+  # A newer push to a pull request replaces the run before it. A nightly run
+  # is never cancelled.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # The version of cargo-fuzz every job installs.
+  CARGO_FUZZ_VERSION: 0.13.2
+
+jobs:
+  lint:
+    name: Format and Clippy for the fuzz crate
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The fuzz crate is not in the workspace, so the CI workflow does not
+      # reach it. Its code needs no nightly feature: only the fuzzing build
+      # does.
+      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9 # master
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - run: cargo fmt --manifest-path fuzz/Cargo.toml --check
+      - run: cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
+
+  replay:
+    name: Replay the committed corpus
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9 # master
+        with:
+          toolchain: nightly-2026-12-06
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
+      - name: Run every committed input through its target
+        run: fuzz/fuzz.sh replay
+
+  timed:
+    name: Fuzz each target for 60 seconds (informational)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Nothing in this job blocks a merge. What a target finds is random, and
+    # a required check must not fail at random. A failure that fuzzing finds
+    # is reported as a warning and in the summary, and its input is kept;
+    # the job itself still passes. If the job cannot run at all, that does
+    # not fail the workflow either.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9 # master
+        with:
+          toolchain: nightly-2026-12-06
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
+      - name: Fuzz every target for 60 seconds
+        id: fuzz
+        shell: bash
+        run: |
+          status=0
+          fuzz/fuzz.sh run 60 || status=$?
+          case "$status" in
+            0)
+              echo "failed=false" >> "$GITHUB_OUTPUT"
+              ;;
+            1)
+              # The script ran every target, and at least one failed.
+              echo "failed=true" >> "$GITHUB_OUTPUT"
+              echo "::warning title=Fuzzing found a failure::A fuzz target failed in the 60-second run. This does not block the merge. The input is in the artifact fuzz-failures of this run, and the summary of this job says which target it was."
+              ;;
+            *)
+              exit "$status"
+              ;;
+          esac
+      - name: Keep the inputs that made a target fail
+        if: steps.fuzz.outputs.failed == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: fuzz-failures
+          path: fuzz/artifacts/
+          if-no-files-found: warn
+          retention-days: 30
+
+  nightly:
+    name: Fuzz each target for 10 minutes
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    outputs:
+      failed: ${{ steps.fuzz.outputs.failed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9 # master
+        with:
+          toolchain: nightly-2026-12-06
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
+      # The corpus that the nightly runs build up. The key has the run id in
+      # it, so every run saves its own corpus, and the prefix restores the
+      # newest corpus saved before this run. `fuzz/fuzz.sh run` minimizes each
+      # target's work corpus with `-merge=1` after a clean run so the cache
+      # stays compact. The cache is saved when the job ends without an error,
+      # which is why a failing target does not end it with one: the job after
+      # this one does.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/fuzz-corpus
+          key: fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            fuzz-corpus-
+      - name: Fuzz every target for 10 minutes
+        id: fuzz
+        shell: bash
+        run: |
+          status=0
+          fuzz/fuzz.sh run 600 target/fuzz-corpus || status=$?
+          case "$status" in
+            0)
+              echo "failed=false" >> "$GITHUB_OUTPUT"
+              ;;
+            1)
+              # The script ran every target, and at least one failed.
+              echo "failed=true" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              exit "$status"
+              ;;
+          esac
+      - name: Keep the inputs that made a target fail
+        if: steps.fuzz.outputs.failed == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: fuzz-failures
+          path: fuzz/artifacts/
+          if-no-files-found: error
+          retention-days: 90
+
+  nightly-result:
+    name: The nightly run found no failure
+    needs: nightly
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if a target failed
+        env:
+          FAILED: ${{ needs.nightly.outputs.failed }}
+        run: |
+          if [ "$FAILED" != "false" ]; then
+            echo "::error title=Fuzzing found a failure::A fuzz target failed in the nightly run. The input is in the artifact fuzz-failures of this run, and the summary of the job before this one says which target it was."
+            exit 1
+          fi
+          echo "Every target ran for its 10 minutes without a failure."
