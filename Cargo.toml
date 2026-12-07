@@ -1,0 +1,26 @@
+[workspace]
+members = ["crates/confusable-domains"]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.83"
+
+# One family of crates carries Unicode property data: ICU4X 2.1.x, which is
+# Unicode 17.0. The tilde requirements keep every build, including a user's
+# own fresh resolve, on that data and on Rust 1.83. See docs/conformance.md.
+[workspace.dependencies]
+icu_collections = "~2.1"
+icu_locale_core = "~2.1"
+icu_normalizer = "~2.1"
+icu_properties = { version = "~2.1", features = ["unicode_bidi"] }
+icu_provider = "~2.1"
+idna = "1.1.0"
+minisign-verify = "0.3.0"
+unicode-bidi = { version = "0.3.18", default-features = false, features = ["std"] }
+
+# Optimize third-party dependencies (ICU4X, idna, unicode-bidi) during test
+# builds so full-Unicode-code-space tests run fast without sacrificing debug
+# assertions in workspace crates.
+[profile.test.package."*"]
+opt-level = 2

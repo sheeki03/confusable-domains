@@ -1,3 +1,18 @@
 # Keep imported and source data byte for byte: no end-of-line conversion.
 baseline/** -text
 data/** -text
+# The generated dataset is compared and signed byte for byte, and the crate
+# embeds it as it is on disk.
+crates/confusable-domains/data/** -text
+# Test fixtures include signed files and their signatures.
+crates/confusable-domains/tests/fixtures/** -text
+# The dataset's manifest names the Unicode licence text by its digest, and a
+# test compares these two copies with the pinned one byte for byte.
+LICENSES/Unicode-3.0.txt -text
+crates/confusable-domains/LICENSES/Unicode-3.0.txt -text
+# The fuzz corpus is input data replayed verbatim by fuzz/fuzz.sh. Some files
+# are not UTF-8, and many hold invisible characters, so disable line-end conversion.
+fuzz/corpus/** binary
+# The list of the corpus is text. Show what changes in it, and leave its line
+# ends alone as for the inputs.
+fuzz/corpus/SHA256SUMS diff merge
