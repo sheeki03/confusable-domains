@@ -1,0 +1,16 @@
+confusable-domains-data
+format-version 1
+dataset-version 1
+unicode-version 17.0.0
+[confusables]
+002D;200D
+002E;0061
+0061;002E
+0062;05D0 200D 0301
+0301;0062
+[idna2008]
+0000..002C;PVALID
+002D..002D;CONTEXTJ
+002E..0060;CONTEXTO
+0061..007A;UNASSIGNED
+007B..10FFFF;PVALID

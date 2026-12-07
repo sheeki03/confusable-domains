@@ -1,0 +1,9 @@
+confusable-domains-data
+format-version 1
+dataset-version 1
+unicode-version 17.0.0
+[confusables]
+0041;0062
+005F;0063
+[idna2008]
+0000..10FFFF;PVALID
