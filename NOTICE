@@ -30,3 +30,38 @@ IANA — IDNA derived-property tables (Unicode 6.3.0, 11.0.0, 12.0.0)
            6.3.0 and 11.0.0 equivalents
   Licence: CC0 1.0 Universal. See LICENSES/CC0-1.0.txt.
   Note:    Used by the test suites only; not part of the published crate.
+
+---
+
+The Internet Society — RFC 3492, sample strings
+  Files:   conformance/tests/rfc3492_punycode_samples.rs, with all 19
+           samples; and, in the published crate, the unit tests in
+           crates/confusable-domains/src/punycode.rs,
+           crates/confusable-domains/src/idna2008/alabel.rs and
+           crates/confusable-domains/src/idna2008/tests.rs, with samples
+           (L) and (O)
+  Source:  https://www.rfc-editor.org/rfc/rfc3492, section 7.1
+  Licence: Copyright (C) The Internet Society (2003). All Rights Reserved.
+           The RFC's copyright statement, reproduced below, allows works
+           that assist in its implementation to be distributed with that
+           statement; appendix B of the RFC adds the author's own
+           permission to use, modify and distribute any portion of it.
+  Note:    The samples are used as test vectors only. Two of them are in
+           the unit tests of the library, so they are part of the
+           published crate, which carries this file.
+
+    Copyright (C) The Internet Society (2003).  All Rights Reserved.
+
+    This document and translations of it may be copied and furnished to
+    others, and derivative works that comment on or otherwise explain it
+    or assist in its implementation may be prepared, copied, published
+    and distributed, in whole or in part, without restriction of any
+    kind, provided that the above copyright notice and this paragraph are
+    included on all such copies and derivative works.  However, this
+    document itself may not be modified in any way, such as by removing
+    the copyright notice or references to the Internet Society or other
+    Internet organizations, except as needed for the purpose of
+    developing Internet standards in which case the procedures for
+    copyrights defined in the Internet Standards process must be
+    followed, or as required to translate it into languages other than
+    English.

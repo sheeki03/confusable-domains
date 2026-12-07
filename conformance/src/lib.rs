@@ -5,9 +5,17 @@
 //! The suites live in `tests/`. Each one reads pinned source files from
 //! `data/sources/` at the workspace root and is a hard pass/fail assertion
 //! with exact counts. `docs/conformance.md` defines every suite.
+//!
+//! [`idna_test_v2`] reads the UTS #46 test file and [`idna_mapping_table`]
+//! reads the markers that define which of its tests a strict IDNA2008
+//! implementation skips. More than one suite uses each. [`record`] is how
+//! every suite reports its counts.
 
 use std::fmt::{Display, Write as _};
 use std::path::PathBuf;
+
+pub mod idna_mapping_table;
+pub mod idna_test_v2;
 
 /// The `data/sources` directory at the workspace root.
 pub fn sources_dir() -> PathBuf {
@@ -135,5 +143,34 @@ mod tests {
     #[should_panic(expected = "bad suite name")]
     fn a_suite_name_that_is_a_path_is_refused() {
         render_record("../elsewhere", &[]);
+    }
+
+    /// The two readers together give the subset the header of
+    /// `IdnaTestV2.txt` prescribes for an IDNA2008 implementation: skip a
+    /// test whose toUnicode value has a character marked NV8 or XV8. The
+    /// numbers were first counted by a separate script that shares no code
+    /// with the readers.
+    #[test]
+    fn the_readers_together_give_the_prescribed_subset() {
+        let tests = idna_test_v2::read_pinned();
+        let markers = idna_mapping_table::Idna2008Markers::read_pinned();
+        let (skipped, kept): (Vec<_>, Vec<_>) = tests.iter().partition(|test| {
+            test.to_unicode
+                .code_points()
+                .iter()
+                .any(|&code_point| markers.is_marked(code_point))
+        });
+        assert_eq!(skipped.len(), 3025);
+        assert_eq!(kept.len(), 3366);
+        let kept_errors = kept
+            .iter()
+            .filter(|test| test.to_ascii_n_expects_error())
+            .count();
+        assert_eq!(kept_errors, 2977);
+        assert_eq!(kept.len() - kept_errors, 389);
+        // The two ill-formed sources have no marked character, so they stay
+        // in the subset.
+        assert!(kept.iter().any(|test| test.line == 548));
+        assert!(kept.iter().any(|test| test.line == 549));
     }
 }
