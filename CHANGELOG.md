@@ -69,6 +69,46 @@ own version number, recorded in each dataset release.
   `confusables.txt` and `Idna2008.txt` for every mapping and every code point,
   two builds give identical bytes, and the committed files equal a fresh
   build.
+- The `punycode` module: `encode` and `decode`, the raw RFC 3492 codec, which
+  converts one string and knows nothing of the `xn--` prefix or of IDNA
+  rules. The codec is the `idna` crate's. A Punycode form may be at most
+  3,855 bytes, on either side, and a `PunycodeError` says whether the input
+  was too long, not ASCII or malformed. The limit is the largest under which
+  the codec's 32-bit numbers cannot overflow, so `decode(encode(x))` is `x`
+  whenever `encode(x)` succeeds.
+- The `uts46` module: `to_unicode` and `to_ascii`, the ToUnicode and ToASCII
+  operations of UTS #46 for Unicode 17.0.0, with fixed settings:
+  non-transitional, STD3 ASCII rules, hyphen, Bidi and joiner checks, and DNS
+  length verification in ToASCII. The processing is the `idna` crate's. Added
+  to it: ToUnicode reports an error when the result is empty or has an empty
+  label other than a single root label at the end; `to_unicode_bytes` and
+  `to_ascii_bytes` take input that may not be UTF-8 and reject ill-formed
+  input; and a `Uts46Error` tells apart ill-formed input, a processing error,
+  an empty label and a DNS length error. A trailing dot is kept by ToUnicode
+  and is an error in ToASCII. The settings are stricter than those of the
+  WHATWG URL Standard, which has no STD3 ASCII rules, no hyphen checks and no
+  DNS length check. The `idna` crate refuses a label with a non-ASCII
+  character and more than 1,000 characters, and an `xn--` label with more
+  than 2,000 bytes after the prefix; the documentation lists both as limits
+  of that crate and not rules of UTS #46.
+- Readers for `IdnaTestV2.txt` and for the NV8 and XV8 markers of
+  `IdnaMappingTable.txt` in the `conformance` crate, for the suites that use
+  those files. The reader of the mapping table refuses a file whose header
+  is not that of 17.0.0.
+- The `rfc3492_punycode_samples` conformance suite: the 19 sample strings of
+  RFC 3492 section 7.1. All 19 decode exactly; 18 encode to the printed
+  string and one, sample (I), differs only in the case of one letter, which
+  is the RFC's mixed-case annotation.
+- The `uts46_idna_test_v2` conformance suite: all 6,391 tests of
+  `IdnaTestV2.txt` 17.0.0 through ToUnicode and ToASCII with no failure,
+  including the two sources that are not UTF-8. The `idna` crate alone misses
+  the expected ToUnicode error on 50 of them, those whose only error is an
+  empty label.
+- The `unicode_version_lock` conformance suite, which fails if the ICU4X
+  data, the dataset and the bracket table of `unicode-bidi` are not all
+  Unicode 17.0.0: it compares General_Category Unassigned with the dataset's
+  UNASSIGNED for every code point and the bracket pairs with
+  `BidiBrackets.txt`.
 
 ## [0.0.1]
 
