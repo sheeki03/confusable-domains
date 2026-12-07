@@ -1,0 +1,56 @@
+{
+  "provenance": {
+    "dataset_version": 1,
+    "format_version": 1,
+    "unicode_version": "17.0.0",
+    "iana_tables_used_in_tests": [
+      "6.3.0",
+      "11.0.0",
+      "12.0.0"
+    ],
+    "sources": [
+      {
+        "path": "data/sources/unicode/17.0.0/security/confusables.txt",
+        "url": "https://www.unicode.org/Public/17.0.0/security/confusables.txt",
+        "sha256": "091c7f82fc39ef208faf8f94d29c244de99254675e09de163160c810d13ef22a"
+      },
+      {
+        "path": "data/sources/unicode/17.0.0/idna/Idna2008.txt",
+        "url": "https://www.unicode.org/Public/17.0.0/idna/Idna2008.txt",
+        "sha256": "e4a7526a8a37539c0defa4da25f5dbf77d0212a14d4762d455cadea608a8921c"
+      }
+    ],
+    "data_file": {
+      "name": "confusable-domains-data-v1.txt",
+      "size": 146435,
+      "sha256": "fb47d92e44478c48d84bf20dce93854fc42948e32b60ed724cde5f7046487417",
+      "confusable_mappings": 6565,
+      "idna2008_ranges": 3066
+    }
+  },
+  "licences": {
+    "components": [
+      {
+        "name": "confusables",
+        "licence": "Unicode-3.0",
+        "copyright": "Unicode, Inc.",
+        "derived_from": "data/sources/unicode/17.0.0/security/confusables.txt"
+      },
+      {
+        "name": "idna2008",
+        "licence": "Unicode-3.0",
+        "copyright": "Unicode, Inc.",
+        "derived_from": "data/sources/unicode/17.0.0/idna/Idna2008.txt"
+      }
+    ],
+    "texts": [
+      {
+        "licence": "Unicode-3.0",
+        "path": "data/sources/unicode/LICENSE.txt",
+        "url": "https://www.unicode.org/license.txt",
+        "sha256": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96"
+      }
+    ],
+    "curated_entries": 0
+  }
+}
