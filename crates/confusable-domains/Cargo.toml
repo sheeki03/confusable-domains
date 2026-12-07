@@ -1,0 +1,21 @@
+[package]
+name = "confusable-domains"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+description = "IDN homograph and confusable-domain detection: UTS #46, strict IDNA2008 and UTS #39 skeletons over a versioned dataset derived from Unicode data"
+license = "AGPL-3.0-only AND Unicode-3.0"
+repository = "https://github.com/sheeki03/confusable-domains"
+keywords = ["idna", "unicode", "confusables", "homograph", "dns"]
+categories = ["internationalization", "network-programming", "text-processing"]
+include = ["/src/**", "/data/**", "/Cargo.toml", "/README.md", "/LICENSE", "/LICENSES/**", "/NOTICE"]
+
+[dependencies]
+icu_collections = { workspace = true }
+icu_locale_core = { workspace = true }
+icu_normalizer = { workspace = true }
+icu_properties = { workspace = true }
+icu_provider = { workspace = true }
+idna = { workspace = true }
+minisign-verify = { workspace = true }
+unicode-bidi = { workspace = true }
