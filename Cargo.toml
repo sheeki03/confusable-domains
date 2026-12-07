@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/confusable-domains", "xtask"]
+members = ["crates/confusable-domains", "conformance", "xtask"]
 resolver = "2"
 
 [workspace.package]

@@ -76,9 +76,9 @@ jobs:
 
   # A user of the published crate resolves dependencies without this
   # repository's Cargo.lock. This job does the same, on the minimum supported
-  # Rust and on stable, and runs the library's tests. It proves the
-  # dependency requirements alone keep a build on Rust 1.83 and on Unicode
-  # 17.0 data.
+  # Rust and on stable, and runs the library and conformance tests. It proves
+  # the dependency requirements alone keep a build on Rust 1.83 and on
+  # Unicode 17.0 data.
   fresh-resolve:
     name: Fresh dependency resolve (Rust ${{ matrix.rust }})
     runs-on: ubuntu-latest
@@ -95,7 +95,7 @@ jobs:
           toolchain: ${{ matrix.rust }}
       - name: Remove the lockfile
         run: rm Cargo.lock
-      - run: cargo test -p confusable-domains
+      - run: cargo test -p confusable-domains -p conformance
 
   # Licences, advisories, bans and sources, for every lock file in the
   # repository: the workspace's, and that of the generator of the signature
