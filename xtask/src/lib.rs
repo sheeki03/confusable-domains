@@ -19,6 +19,8 @@ use std::path::{Path, PathBuf};
 
 pub mod dataset;
 mod json;
+#[cfg(test)]
+mod repository;
 pub mod sources;
 
 /// The workspace root: the parent of this crate's directory.

@@ -226,6 +226,37 @@ own version number, recorded in each dataset release.
   script reduces that corpus to the inputs that still add coverage, so the
   cache stays small. The nightly toolchain is pinned
   to `nightly-2026-12-06` and cargo-fuzz to 0.13.2.
+- Crate-level documentation with an example for every module, and a
+  `README.md` for the crate. Every example runs as a documentation test,
+  the one in the README included.
+- The published crate carries `LICENSE`, `NOTICE`,
+  `LICENSES/Unicode-3.0.txt` and `README.md`. The three licence files are
+  copies of the ones at the repository root, and the `crate_licence_files`
+  conformance check fails if a copy differs.
+- `docs/conformance.md`, which defines every conformance suite: the input
+  file with its version and digest, the procedure, the counts, and the rule
+  for every skipped line. It also says why the data is Unicode 17.0.0 while
+  18.0.0 exists, which IANA tables exist, how the RFC 5892 check is made,
+  what the strict IDNA2008 profile is and how fuzzing is run. For each suite
+  it shows the pairs the suite records, and a suite fails unless it
+  records exactly those pairs, so the document and the suites cannot drift
+  apart.
+- `docs/verify.md`, which says how a dataset release is verified with the
+  minisign command-line tool and with `Dataset::from_verified`, which files
+  a release will carry, and how the
+  dataset in the repository can be checked before any release is signed;
+  and `KEYS.md`, which says that no release key has been published yet and
+  which fields the key's entry will carry. The release key will be an
+  Ed25519 minisign key with prehashed signatures, the only kind the library
+  verifies.
+- A `README.md` for the repository: what the library does, that it gives
+  evidence and no verdict, an example, the Unicode version, and the
+  documents. Its example and the one in `docs/verify.md` are compiled with
+  the documentation tests.
+- Two unit tests of `xtask` that hold lists to the files of the repository.
+  One fails on a file that no row of `LICENSING.md` fits. The other fails if
+  `fuzz/corpus/` and `fuzz/corpus/SHA256SUMS` disagree or a fuzz target has
+  no input.
 
 ## [0.0.1]
 
