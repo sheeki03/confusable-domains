@@ -20,6 +20,9 @@ it, and `*.md` is every file with that ending, in any directory.
 | The other files of `baseline/`, which are code | GNU Affero General Public License v3.0 only (`LICENSE`), unchanged from tirith | `AGPL-3.0-only` |
 | Source code, with its tests, their fixtures and the fuzz corpus: `crates/`, `conformance/`, `xtask/`, `fuzz/`, `tools/`, `.github/`; the build and configuration files `Cargo.toml`, `Cargo.lock`, `deny.toml`, `.gitattributes` and `.gitignore`; `NOTICE` and its copy in the crate; and `data/sources/SHA256SUMS`, the list of digests, which is this project's own file | GNU Affero General Public License v3.0 only (`LICENSE`) | `AGPL-3.0-only` |
 
+A test of `xtask` reads the table and walks the repository: it fails on a
+file that no row fits.
+
 The published crate contains source code, its README and the generated
 dataset, so its licence expression is `AGPL-3.0-only AND Unicode-3.0`.
 
