@@ -143,6 +143,46 @@ own version number, recorded in each dataset release.
   that UTS #39's condition would let through are reordered; and for any
   string and direction the display order is a rearrangement that agrees
   with `unicode-bidi` paragraph by paragraph.
+- The `rfc5892_derived_property` conformance suite. For all 1,114,112 code
+  points, surrogates included, the IDNA2008 category the library gives
+  equals `Idna2008.txt` 17.0.0; equals a derivation written from RFC 5892
+  sections 2 and 3 over ICU4X properties, with the Exceptions and
+  BackwardCompatible lists copied from the RFC; and equals three of the
+  tables IANA publishes, those for Unicode 6.3.0, 11.0.0 and 12.0.0, on
+  every code point the table does not mark UNASSIGNED. The table for 12.0.0
+  is IANA's newest. There is no difference. The
+  suite also asserts how many code points each branch of the algorithm
+  decides and how many each category holds.
+- The `idna2008` module: `validate`, `validate_with` and `validate_bytes`,
+  strict IDNA2008 validation with no mapping, for Unicode 17.0.0. The rules
+  are those RFC 5891 section 4.2 gives for registration, with every test
+  on: Normalization Form C; no DISALLOWED or UNASSIGNED character, by the
+  RFC 5892 categories of a `Dataset`; the hyphen restrictions; no leading
+  combining mark; all nine contextual rules of RFC 5892 appendix A; the
+  Bidi rule of RFC 5893 for every label of a name that has a right-to-left
+  label; labels of at most 63 bytes and a name of at most 253 in ASCII
+  form. A label that begins with `xn--` must decode, decode to a valid
+  U-label, and be exactly what that U-label encodes to. Nothing is mapped,
+  so upper-case ASCII is rejected, in A-labels too; so are an empty name,
+  an empty label, a dot at the end and ill-formed UTF-8. Of ASCII, a label
+  can hold lower-case letters, digits and the hyphen only, whatever the
+  dataset passed to `validate_with` says. A valid name comes
+  back as a `ValidName` with its ASCII form and its Unicode form. An
+  `Idna2008Error` has a variant for each rule, with the index of the label
+  and the character where they apply, and is the first rule broken in a
+  documented order; a `BidiCondition` says which of the six conditions of
+  the Bidi rule failed. A name of more than 253 characters, not counting a
+  dot at the end, is rejected as too long before anything else is looked
+  at, so the work of one call is bounded whatever the size of the input.
+- The `idna2008_strict_subset` conformance suite: the strict validator over
+  the subset of `IdnaTestV2.txt` 17.0.0 that the file prescribes for an
+  IDNA2008 implementation. The 3,025 tests whose toUnicode value has a
+  character marked NV8 or XV8 are skipped, and 3,366 are kept. Of those,
+  all 2,977 that expect an error are rejected, and all 389 that expect a
+  value are accepted in both forms, each form converting to the other,
+  with no difference. All 3,025 skipped tests are rejected as well. Of the
+  389 sources that expect a value, 203 are valid as written and 186 are
+  rejected because they need mapping.
 
 ## [0.0.1]
 
