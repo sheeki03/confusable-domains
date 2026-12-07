@@ -1,0 +1,23 @@
+[package]
+name = "conformance"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Conformance suites for confusable-domains, run against the pinned Unicode and IANA files in data/sources"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+confusable-domains = { path = "../crates/confusable-domains" }
+icu_casemap = "~2.1"
+icu_collections = { workspace = true }
+icu_normalizer = { workspace = true }
+icu_properties = { workspace = true }
+unicode-bidi = { workspace = true }
+
+[dev-dependencies]
+# The crate the library's UTS #46 module wraps, so a suite can measure what
+# the wrapper adds to it.
+idna = { workspace = true }
+# The dataset build, so a suite can run it in its own process.
+xtask = { path = "../xtask" }

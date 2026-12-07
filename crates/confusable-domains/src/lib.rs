@@ -19,3 +19,7 @@ pub mod legacy;
 pub mod punycode;
 pub mod skeleton;
 pub mod uts46;
+
+mod versions;
+
+pub use versions::{versions, Versions};

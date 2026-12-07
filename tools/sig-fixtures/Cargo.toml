@@ -1,0 +1,20 @@
+[package]
+name = "sig-fixtures"
+version = "0.0.0"
+edition = "2021"
+description = "One-off generator for the throwaway-key signature fixtures of the confusable-domains tests"
+license = "AGPL-3.0-only"
+publish = false
+
+# This crate is on purpose not a member of the repository's workspace. The
+# signing crate needs a newer Rust than the workspace's minimum, so it must
+# never enter the workspace's dependency graph. Build this crate with the
+# stable toolchain only. See README.md.
+[workspace]
+
+[dependencies]
+# Makes the keys and the ordinary (prehashed) signatures.
+minisign = "=0.10.0"
+# Makes the one legacy-mode signature, which the signing crate no longer
+# produces: a plain Ed25519 signature over the data itself.
+ed25519-dalek = "2.2"
