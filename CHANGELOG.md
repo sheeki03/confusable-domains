@@ -183,6 +183,23 @@ own version number, recorded in each dataset release.
   with no difference. All 3,025 skipped tests are rejected as well. Of the
   389 sources that expect a value, 203 are valid as written and 186 are
   rejected because they need mapping.
+- The `legacy` module: three checks carried over from tirith v0.5.0, the
+  code this crate started from, with plain types and no severity.
+  `analyze_hostname` lists the non-ASCII characters of a hostname, each with
+  its byte offset, its script and its bytes, and gives the ASCII form of the
+  name. `mixed_script_label` finds the first label that has characters of
+  more than one script. `confusable_match` compares a hostname with a list
+  the caller supplies and returns the first entry it resembles, by equal
+  skeletons or by one edit; `are_confusable` and `within_one_edit` are the
+  two comparisons on their own. Scripts and Normalization Form C come from
+  ICU4X. The skeleton is the UTS #39 one, taken label by label, in place of
+  the baseline's table of 89 pairs, and only ASCII is lower-cased.
+  `BASELINE.md` maps every function of the baseline to its place in the
+  library, or says that it stays behind, and lists what the port changes.
+- The `legacy_baseline_table` conformance check, which measures the
+  baseline's table of 89 pairs against the dataset: for 59 pairs the source
+  and the target have equal skeletons, 24 have a source that UTS #46 maps to
+  the target, and 6 are not in the Unicode data.
 
 ## [0.0.1]
 
