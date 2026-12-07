@@ -1,0 +1,11 @@
+[package]
+name = "xtask"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Maintenance commands for confusable-domains: source verification and the dataset pipeline"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+sha2 = "0.10"
