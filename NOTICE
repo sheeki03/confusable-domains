@@ -65,3 +65,27 @@ The Internet Society — RFC 3492, sample strings
     copyrights defined in the Internet Standards process must be
     followed, or as required to translate it into languages other than
     English.
+
+---
+
+Unicode, Inc. — UTS #39 examples and ICU test vectors
+  Files:   conformance/tests/uts39_skeleton.rs, with every example and
+           ICU's four vectors; and, in the published crate, the
+           documentation in crates/confusable-domains/src/skeleton.rs and
+           the unit tests in crates/confusable-domains/src/skeleton/tests.rs
+           and crates/confusable-domains/src/dataset/mod.rs, with the two
+           strings of the standard's worked example, its prototype
+           example, one of its pairs of confusable strings and the two
+           data lines it quotes
+  Source:  https://www.unicode.org/reports/tr39/tr39-32.html, sections 4
+           and 4.1; and testBidiSkeleton in ICU's
+           icu4c/source/test/intltest/itspoof.cpp
+  Licence: Copyright Unicode, Inc. The Technical Standard is under the
+           Unicode Terms of Use, https://www.unicode.org/copyright.html.
+           ICU is under the Unicode License v3; see
+           LICENSES/Unicode-3.0.txt.
+  Note:    The strings of the standard's examples and the four expected
+           results of ICU's test, written out as code points and used as
+           test vectors and as examples only. No text of either is
+           reproduced. Some of the standard's example strings are part of
+           the published crate; ICU's expected results are not.
