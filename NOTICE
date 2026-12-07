@@ -1,0 +1,15 @@
+confusable-domains
+Copyright 2026 confusable-domains contributors
+
+Code in this repository is licensed under the GNU Affero General Public
+License, version 3 only. See LICENSE.
+
+This repository includes material from third parties:
+
+---
+
+Unicode, Inc. — confusables.txt (subset)
+  File:    baseline/tirith-v0.5.0/crates/tirith-core/assets/data/confusables.txt
+  Source:  https://www.unicode.org/Public/security/latest/confusables.txt
+  Licence: Unicode License v3. See LICENSES/Unicode-3.0.txt.
+  Note:    A hand-picked subset in tirith's own two-column format.

@@ -1,0 +1,3 @@
+# Keep imported and source data byte for byte: no end-of-line conversion.
+baseline/** -text
+data/** -text
