@@ -200,6 +200,32 @@ own version number, recorded in each dataset release.
   baseline's table of 89 pairs against the dataset: for 59 pairs the source
   and the target have equal skeletons, 24 have a source that UTS #46 maps to
   the target, and 6 are not in the Unicode data.
+- Six fuzz targets in `fuzz/`, a cargo-fuzz crate outside the workspace with a
+  committed lock file and cargo-deny rules of its own, which allow the NCSA
+  licence for `libfuzzer-sys`: `dataset_parser`, `dataset_signature`,
+  `punycode`, `uts46`, `idna2008` and `skeleton`. Each asserts that nothing
+  panics and properties that hold for every input: a data file the parser
+  accepts is the
+  one valid spelling of its content and its lookups return what the file says;
+  a dataset accepted with a signature is the dataset the same data parses to;
+  `decode(encode(x)) == x`; the ASCII form and the Unicode form of a name
+  convert to each other; an accepted name validates again from either form to
+  the same result; and the skeleton with the reordering skipped equals the
+  skeleton without the shortcut. `fuzz/fuzz.sh` replays the committed corpus
+  or fuzzes every target for a given time, and `fuzz/README.md` says how to
+  use it.
+- The committed corpus of the fuzz targets under `fuzz/corpus/`, replayed on
+  every pull request by `fuzz/fuzz.sh replay`. `fuzz/corpus/SHA256SUMS`
+  lists every input with its digest.
+- The `Fuzz` workflow. On every pull request it replays the committed corpus
+  of every target, which is the check meant to be required, and fuzzes each
+  target for 60 seconds as information only: a failure found there is
+  reported and does not fail the job. Every night it fuzzes each target for
+  10 minutes from a corpus kept in a cache from night to night, and keeps
+  the input of any failure as an artifact. After a run without a failure the
+  script reduces that corpus to the inputs that still add coverage, so the
+  cache stays small. The nightly toolchain is pinned
+  to `nightly-2026-12-06` and cargo-fuzz to 0.13.2.
 
 ## [0.0.1]
 
