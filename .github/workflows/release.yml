@@ -1,0 +1,363 @@
+name: Release
+
+# A release is made by pushing a tag: `data-v<N>` for dataset version N, or
+# `v<version>` for a version of the crate. This workflow then checks
+# everything a reader of the release relies on, and creates the GitHub
+# release only if all of it holds:
+#
+# 1. "Check the tag, the signatures and the key" runs first, and every other
+#    job waits for it. It fails, and nothing is built or created, if the tag
+#    does not fit the versions in the repository, if the data file or the
+#    manifest has no signature file, or if KEYS.md holds no public key. It
+#    also writes the text that opens the release notes.
+# 2. "Test" runs the full workspace test suite (library unit tests, doctests,
+#    signature rejection tests and conformance suites) on stable and Rust 1.83.
+# 3. "Rebuild the dataset" builds the data file and the manifest from the
+#    pinned sources on Linux and on macOS and compares each build with the
+#    committed files, byte for byte.
+# 4. "Verify the signatures with minisign" runs the commands of
+#    docs/verify.md, as they are written there, with the public key from
+#    KEYS.md.
+# 5. Every conformance suite runs as a job of its own, named for what it
+#    asserts, and "Conformance report" makes the report from what they
+#    recorded.
+# 6. "Create the GitHub release" attaches the data file, the manifest, the
+#    two signatures, the Unicode licence text and the report. Its notes name
+#    the Unicode version, the dataset and crate versions and the IANA tables
+#    the tests use, say why the data is Unicode 17.0.0, and list the digest
+#    of every attached file.
+#
+# Only the last job can write to the repository.
+
+on:
+  push:
+    tags:
+      - "data-v*"
+      - "v*"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  preflight:
+    name: Check the tag, the signatures and the key
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9 # master
+        with:
+          toolchain: stable
+      - name: Fail unless the tag fits and the signatures and the key are there
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! cargo run -p xtask --locked -- check-release "$TAG" 2>&1 | tee check-release.log; then
+            {
+              echo "### No release was made"
+              echo
+              echo '```text'
+              grep -A 20 '^error: ' check-release.log || cat check-release.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=No release was made::The tag, the signature files or the public key are not as a release needs them. The log of this step says what is missing."
+            exit 1
+          fi
+      # The text that opens the notes of the release: the versions, why the
+      # data is Unicode 17.0.0, and the IANA tables the tests use. The last
+      # job puts the digests of the released files after it.
+      - name: Write the opening of the release notes
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          cargo run -q -p xtask --locked -- release-notes "$TAG" > release-notes-opening.md
+          cat release-notes-opening.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-notes-opening
+          path: release-notes-opening.md
+          if-no-files-found: error
+          retention-days: 90
+
+  test:
+    name: Test (Rust ${{ matrix.rust }})
+    needs: preflight
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: [stable, "1.83"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9 # master
+        with:
+          toolchain: ${{ matrix.rust }}
+      - run: cargo test --workspace --locked
+
+  dataset:
+    name: Rebuild the dataset (${{ matrix.os }})
+    needs: preflight
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9 # master
+        with:
+          toolchain: stable
+      # No cache is restored or saved: each runner compiles the build tool
+      # and builds the dataset from nothing but the checkout.
+      - name: Check the pinned sources against SHA256SUMS
+        run: cargo run -p xtask --locked -- verify-sources
+      - name: Rebuild the dataset and compare it with the committed files
+        shell: bash
+        run: |
+          cargo run -p xtask --locked -- check-dataset | tee check-dataset.log
+          {
+            echo "### The dataset, rebuilt on ${{ matrix.os }}"
+            echo
+            echo '```text'
+            cat check-dataset.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  signatures:
+    name: Verify the signatures with minisign
+    needs: preflight
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9 # master
+        with:
+          toolchain: stable
+      - name: Install minisign
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes minisign
+          # The version, for the log.
+          minisign -v || true
+      - name: Read the public key from KEYS.md
+        shell: bash
+        run: |
+          key="$(cargo run -q -p xtask --locked -- release-key)"
+          echo "PUBLIC_KEY=$key" >> "$GITHUB_ENV"
+          echo "The public key in KEYS.md: $key"
+      # The four commands below are the ones docs/verify.md gives, character
+      # for character. A unit test of xtask fails if the two differ.
+      - name: Run the commands of docs/verify.md
+        shell: bash
+        working-directory: crates/confusable-domains/data
+        run: |
+          minisign -V -H -P "$PUBLIC_KEY" \
+              -x confusable-domains-data-v1.txt.minisig \
+              -m confusable-domains-data-v1.txt
+
+          minisign -V -H -P "$PUBLIC_KEY" \
+              -x confusable-domains-data-v1.manifest.json.minisig \
+              -m confusable-domains-data-v1.manifest.json
+
+          shasum -a 256 confusable-domains-data-v1.txt
+
+          head -n 4 confusable-domains-data-v1.txt
+      # docs/verify.md, "What to expect": the digest and the length of the
+      # data file are the ones the manifest records.
+      - name: Compare the data file with what the manifest records
+        shell: bash
+        working-directory: crates/confusable-domains/data
+        run: |
+          manifest=(confusable-domains-data-v*.manifest.json)
+          if [ "${#manifest[@]}" -ne 1 ] || [ ! -f "${manifest[0]}" ]; then
+            echo "::error::expected exactly one manifest in $PWD"
+            exit 1
+          fi
+          name="$(jq -r '.provenance.data_file.name' "${manifest[0]}")"
+          recorded_digest="$(jq -r '.provenance.data_file.sha256' "${manifest[0]}")"
+          recorded_size="$(jq -r '.provenance.data_file.size' "${manifest[0]}")"
+          digest="$(shasum -a 256 "$name" | cut -d ' ' -f 1)"
+          size="$(wc -c < "$name" | tr -d ' ')"
+          echo "$name: sha256 $digest, $size bytes"
+          echo "${manifest[0]} records: sha256 $recorded_digest, $recorded_size bytes"
+          if [ "$digest" != "$recorded_digest" ] || [ "$size" != "$recorded_size" ]; then
+            echo "::error::the manifest does not describe the data file"
+            exit 1
+          fi
+          {
+            echo "### Signatures"
+            echo
+            echo "minisign verified the signature of \`$name\` and of \`${manifest[0]}\` with the public key in \`KEYS.md\`:"
+            echo
+            echo '```text'
+            echo "$PUBLIC_KEY"
+            echo '```'
+            echo
+            echo "The manifest records the digest and the length of the data file: \`$digest\`, $size bytes."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The same two jobs as in the CI workflow: every suite as a job of its own,
+  # named for what it asserts, and then the report. A unit test of xtask holds
+  # both workflows to the list of suites.
+  conformance:
+    name: ${{ matrix.title }}
+    needs: preflight
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: uts46_idna_test_v2
+            title: "UTS #46 non-transitional: IdnaTestV2.txt (6,391 lines, 0 failures)"
+          - suite: idna2008_strict_subset
+            title: "Strict IDNA2008: 3,025 skipped, 3,366 kept (2,977 rejected, 389 accepted), 0 differences"
+          - suite: rfc5892_derived_property
+            title: "RFC 5892: 1,114,112 code points vs Idna2008.txt and IANA tables, 0 differences"
+          - suite: rfc3492_punycode_samples
+            title: "RFC 3492: 19 Punycode samples, 0 failures"
+          - suite: uts39_skeleton
+            title: "UTS #39: 5,499/6,565 mappings, 0 failures, 13 non-idempotent"
+          - suite: unicode_version_lock
+            title: "Unicode 17.0.0 version lock (ICU4X, dataset, unicode-bidi)"
+          - suite: dataset_matches_sources
+            title: "Dataset: 6,565 mappings, 1,114,112 code points, fresh build"
+          - suite: legacy_baseline_table
+            title: "Legacy table: 89 baseline pairs vs dataset and UTS #46"
+          - suite: crate_licence_files
+            title: "Licence files: 3 crate copies match root, 0 differences"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9 # master
+        with:
+          toolchain: stable
+      - name: Run the suite
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: cargo test -p conformance --locked --test "$SUITE"
+      - name: Show what the suite recorded as the summary of this job
+        shell: bash
+        env:
+          SUITE: ${{ matrix.suite }}
+          TITLE: ${{ matrix.title }}
+        run: |
+          {
+            echo "### $TITLE"
+            echo
+            echo '```text'
+            cat "target/conformance/$SUITE.tsv"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: conformance-record-${{ matrix.suite }}
+          path: target/conformance/${{ matrix.suite }}.tsv
+          if-no-files-found: error
+          retention-days: 90
+
+  # What the suites recorded, in one report. The job runs only if every
+  # suite passed, and the report command fails if the record of a suite is
+  # missing.
+  conformance-report:
+    name: Conformance report
+    needs: conformance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9 # master
+        with:
+          toolchain: stable
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: conformance-record-*
+          path: target/conformance
+          merge-multiple: true
+      - name: Write the conformance report
+        run: cargo run -p xtask --locked -- report
+      - name: Show the report as the summary of this job
+        run: cat target/conformance/REPORT.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: conformance-report
+          path: target/conformance/REPORT.md
+          if-no-files-found: error
+          retention-days: 90
+
+  release:
+    name: Create the GitHub release
+    needs: [test, dataset, signatures, conformance-report]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: conformance-report
+          path: release-files
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-notes-opening
+          path: release-notes
+      - name: Collect the files of the release
+        shell: bash
+        run: |
+          # The report was downloaded as release-files/REPORT.md.
+          mv release-files/REPORT.md release-files/conformance-report.md
+          # The dataset directory holds the data file, the manifest and the
+          # signature of each, and nothing else: the dataset job fails on any
+          # other file, and the first job fails without the signatures.
+          cp crates/confusable-domains/data/* release-files/
+          cp LICENSES/Unicode-3.0.txt release-files/Unicode-3.0.txt
+
+          count="$(find release-files -type f | wc -l | tr -d ' ')"
+          if [ "$count" -ne 6 ]; then
+            echo "::error::expected 6 files for the release and found $count"
+            ls -l release-files
+            exit 1
+          fi
+
+          # The notes: what the first job wrote, then the released files.
+          if [ ! -s release-notes/release-notes-opening.md ]; then
+            echo "::error::the opening of the release notes is missing or empty"
+            exit 1
+          fi
+          {
+            cat release-notes/release-notes-opening.md
+            echo
+            echo "The files of this release, with their SHA-256 digests:"
+            echo
+            echo '```text'
+            (cd release-files && sha256sum -- *)
+            echo '```'
+            echo
+            echo "\`docs/verify.md\` in the repository says how to verify the data file and the manifest with their signatures and the public key in \`KEYS.md\`. \`conformance-report.md\` holds the counts of every conformance suite for this tag."
+          } > release-notes.md
+          cat release-notes.md
+      - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        with:
+          body_path: release-notes.md
+          files: release-files/*
+          fail_on_unmatched_files: true
+          # A version of the crate with a hyphen in it is a pre-release.
+          prerelease: ${{ startsWith(github.ref_name, 'v') && contains(github.ref_name, '-') }}
