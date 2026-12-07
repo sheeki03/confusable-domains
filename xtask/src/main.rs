@@ -9,14 +9,18 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use xtask::sources::{sha256_hex, verify_sources};
-use xtask::{committed_dataset_dir, dataset, sources_dir};
+use xtask::{committed_dataset_dir, dataset, release, report, sources_dir, workspace_root};
 
 const USAGE: &str = "usage: cargo run -p xtask -- <command>
 
 commands:
   verify-sources                  check data/sources against its SHA256SUMS
   build-dataset [--out-dir <dir>] build the data file and the manifest
-  check-dataset                   fail if the committed dataset is not a fresh build";
+  check-dataset                   fail if the committed dataset is not a fresh build
+  report                          write target/conformance/REPORT.md from what the suites recorded
+  check-release <tag>             fail unless the tag fits and the signatures and the key are there
+  release-key                     print the public key that KEYS.md marks as in use
+  release-notes <tag>             print the text that opens the notes of a release";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -71,6 +75,66 @@ fn run(args: &[String]) -> Result<(), String> {
                     sha256_hex(bytes)
                 );
             }
+            Ok(())
+        }
+        "report" => {
+            no_arguments(command, rest)?;
+            let root = workspace_root();
+            let text = report::write(&root)?;
+            // The report alone goes to standard output.
+            print!("{text}");
+            eprintln!(
+                "report: wrote {}",
+                root.join(report::RESULTS_DIR)
+                    .join(report::REPORT_FILE)
+                    .display()
+            );
+            Ok(())
+        }
+        "check-release" => {
+            let [tag] = rest else {
+                return Err("`check-release` takes one argument, the tag".to_string());
+            };
+            let found = release::check(&workspace_root(), tag)?;
+            match &found.tag {
+                release::Tag::Dataset(version) => {
+                    println!("check-release: `{tag}` releases dataset version {version}");
+                }
+                release::Tag::Crate(version) => {
+                    println!("check-release: `{tag}` releases version {version} of the crate");
+                }
+            }
+            println!(
+                "check-release: crate version {}, dataset version {}",
+                found.crate_version, found.dataset_version
+            );
+            for file in &found.files {
+                println!("check-release: found {file}");
+            }
+            println!(
+                "check-release: public key in {}: {}",
+                release::KEYS_FILE,
+                found.public_key
+            );
+            Ok(())
+        }
+        "release-key" => {
+            no_arguments(command, rest)?;
+            let path = workspace_root().join(release::KEYS_FILE);
+            let keys = std::fs::read_to_string(&path)
+                .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+            let key = release::release_key(&keys)
+                .map_err(|problem| format!("{}: {problem}", release::KEYS_FILE))?;
+            // The key alone, so that a script can take the output as it is.
+            println!("{key}");
+            Ok(())
+        }
+        "release-notes" => {
+            let [tag] = rest else {
+                return Err("`release-notes` takes one argument, the tag".to_string());
+            };
+            // The notes alone, so that a script can take the output as it is.
+            print!("{}", release::notes(&workspace_root(), tag)?);
             Ok(())
         }
         other => Err(format!("unknown command `{other}`\n{USAGE}")),

@@ -257,6 +257,47 @@ own version number, recorded in each dataset release.
   One fails on a file that no row of `LICENSING.md` fits. The other fails if
   `fuzz/corpus/` and `fuzz/corpus/SHA256SUMS` disagree or a fuzz target has
   no input.
+- `cargo run -p xtask -- report`, which puts the counts every conformance
+  suite recorded into `target/conformance/REPORT.md`, with the crate
+  version, the Unicode, dataset and format versions and the SHA-256 digests
+  of the data file and the manifest. It writes nothing if a suite has not
+  recorded its counts, or if the counts belong to another Unicode version or
+  another data file than the committed one.
+- A job for each conformance suite in the CI workflow, named for what the
+  suite asserts, so that a commit shows one check for each suite. Each
+  shows the counts its suite recorded as its summary. The job "Conformance
+  report" waits for all of them, makes the report, shows it as the
+  job's summary and keeps it as an artifact.
+- The `Release` workflow, for tags `data-v<N>` and `v<version>`. It first
+  checks that the tag fits the versions in the repository and that the two
+  signature files and the public key are there, and creates nothing if they
+  are not. Then it runs the tests of the workspace on stable and on Rust
+  1.83, rebuilds the dataset on Linux and on macOS and compares
+  each build with the committed files, verifies the signatures with the
+  minisign command-line tool by the commands of `docs/verify.md`, runs the
+  conformance suites and makes the report. Only then does it create the
+  GitHub release, with the data file, the manifest, the two signatures, the
+  Unicode licence text and the report. No release key exists yet, so today
+  the workflow stops at its first step.
+- `cargo run -p xtask -- check-release <tag>`, the first step of the release
+  workflow, and `release-key`, which prints the public key that `KEYS.md`
+  marks as in use. `KEYS.md` says how that key will be marked: in a code
+  block of its own named `minisign-public-key`. A test fails unless the key,
+  the two signature files, the removal of `publish = false` and the
+  sentences that say nothing is signed yet all change together.
+- `cargo run -p xtask -- release-notes <tag>`, which prints the text that
+  opens the notes of a release: what is released, the Unicode version, the
+  dataset, format and crate versions, the IANA tables the tests use, why
+  the data is Unicode 17.0.0, and what the manifest is. The release workflow
+  writes it in its first job and puts it in front of the digests of the
+  released files.
+- Unit tests of `xtask` that check workflow security and consistency
+  invariants: every action is pinned to a 40-hex commit SHA, only the release
+  job may write, every checkout disables persisted credentials, every
+  conformance suite has its job in the CI and release workflows, the release
+  workflow runs the commands of `docs/verify.md` verbatim, every lock file
+  has a cargo-deny step, `fuzz/fuzz.sh` is executable, and `fuzz/Cargo.lock`
+  matches the workspace's shared dependency versions.
 
 ## [0.0.1]
 

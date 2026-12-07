@@ -74,6 +74,103 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - run: cargo run -p xtask --locked -- verify-sources
 
+  # Each conformance suite is a job of its own, named for what it asserts, so
+  # a commit or a pull request shows one check for each suite, which passes
+  # or fails with it. docs/conformance.md defines every suite and states
+  # every count. Each job shows what its suite recorded as its summary and
+  # keeps the record; the job after them puts the records into one report.
+  #
+  # The suites also run with all other tests in the two "Test" jobs, on stable
+  # and on Rust 1.83. Conformance jobs use the Rust build cache; clean uncached
+  # builds are covered by fresh-resolve and dataset.yml.
+  conformance:
+    name: ${{ matrix.title }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: uts46_idna_test_v2
+            title: "UTS #46 non-transitional: IdnaTestV2.txt (6,391 lines, 0 failures)"
+          - suite: idna2008_strict_subset
+            title: "Strict IDNA2008: 3,025 skipped, 3,366 kept (2,977 rejected, 389 accepted), 0 differences"
+          - suite: rfc5892_derived_property
+            title: "RFC 5892: 1,114,112 code points vs Idna2008.txt and IANA tables, 0 differences"
+          - suite: rfc3492_punycode_samples
+            title: "RFC 3492: 19 Punycode samples, 0 failures"
+          - suite: uts39_skeleton
+            title: "UTS #39: 5,499/6,565 mappings, 0 failures, 13 non-idempotent"
+          - suite: unicode_version_lock
+            title: "Unicode 17.0.0 version lock (ICU4X, dataset, unicode-bidi)"
+          - suite: dataset_matches_sources
+            title: "Dataset: 6,565 mappings, 1,114,112 code points, fresh build"
+          - suite: legacy_baseline_table
+            title: "Legacy table: 89 baseline pairs vs dataset and UTS #46"
+          - suite: crate_licence_files
+            title: "Licence files: 3 crate copies match root, 0 differences"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: Run the suite
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: cargo test -p conformance --locked --test "$SUITE"
+      - name: Show what the suite recorded as the summary of this job
+        shell: bash
+        env:
+          SUITE: ${{ matrix.suite }}
+          TITLE: ${{ matrix.title }}
+        run: |
+          {
+            echo "### $TITLE"
+            echo
+            echo '```text'
+            cat "target/conformance/$SUITE.tsv"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: conformance-record-${{ matrix.suite }}
+          path: target/conformance/${{ matrix.suite }}.tsv
+          if-no-files-found: error
+          retention-days: 90
+
+  # What the suites recorded, in one report. The job runs only if every
+  # suite passed, and the report command fails if the record of a suite is
+  # missing.
+  conformance-report:
+    name: Conformance report
+    needs: conformance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: conformance-record-*
+          path: target/conformance
+          merge-multiple: true
+      - name: Write the conformance report
+        run: cargo run -p xtask --locked -- report
+      - name: Show the report as the summary of this job
+        run: cat target/conformance/REPORT.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: conformance-report
+          path: target/conformance/REPORT.md
+          if-no-files-found: error
+          retention-days: 90
+
   # A user of the published crate resolves dependencies without this
   # repository's Cargo.lock. This job does the same, on the minimum supported
   # Rust and on stable, and runs the library and conformance tests. It proves
