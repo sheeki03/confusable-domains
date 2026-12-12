@@ -71,6 +71,7 @@ if
 
 - a suite has not recorded its counts, or the directory holds the counts of
   a suite that no longer exists;
+- any record is incomplete or differs from the suite's documented counts;
 - a suite recorded another Unicode version than the committed data file has,
   or the `dataset_matches_sources` suite recorded the digest or the length
   of another data file;
@@ -149,7 +150,7 @@ the workspace `Cargo.toml`:
 |---|---|
 | `icu_properties = "~2.1"`, `icu_normalizer = "~2.1"` | Allow 2.1.x and nothing later. Each of the two requires its own data crate, `icu_properties_data` and `icu_normalizer_data`, with a tilde requirement of its own, so the data stays 2.1.x, which is Unicode 17.0. |
 | `icu_collections = "~2.1"`, `icu_locale_core = "~2.1"`, `icu_provider = "~2.1"` | Keep the ICU4X crates that the two above depend on at versions that build with Rust 1.83. |
-| `idna = "1.1.0"` | The `idna` crate reaches ICU4X through `idna_adapter`. Version 1.2.2 of the adapter requires ICU4X 2.2 or later, which cannot be combined with the requirements above, because a build holds only one 2.x version of a crate. Cargo therefore selects adapter 1.2.1, which accepts any ICU4X 2.x, and `idna` reads the same 2.1 data as the library. |
+| `idna = "1.1.0"`, `idna_adapter = "=1.2.1"` | `idna` accepts multiple adapter backends, including versions without the required Unicode data. Require the ICU4X adapter explicitly, including in downstream builds that do not use this repository's lockfile. Adapter 1.2.1 accepts ICU4X 2.1; 1.2.2 requires 2.2 or later. |
 | `icu_casemap = "~2.1"` in `conformance/Cargo.toml` | The same data version for case folding, which only the RFC 5892 suite uses. |
 
 A program that depends on the published crate resolves these requirements
@@ -206,10 +207,16 @@ surrogate stays in the string as a surrogate.
    UTF-8 form. A source with an unpaired surrogate gives bytes that are not
    UTF-8 at the place of the surrogate.
 2. The bytes go through `to_unicode_bytes` and through `to_ascii_bytes`.
-3. **ToUnicode is compared with columns 2 and 3.** If column 3 lists status
-   codes, the result must be an error. If it lists none, the result must be
-   `Ok` and the string must equal column 2 exactly.
-4. **ToASCII is compared with columns 4 and 5** in the same way.
+3. **ToUnicode is compared with columns 2 and 3 independently.** The result
+   must be an error if and only if column 3 lists status codes. The string
+   must match column 2 on every row. On success the match must be exact. On
+   error, U+FFFD in the **actual** string may stand for one character, not a
+   substring. U+FFFD in the expected string is literal. An unpaired surrogate
+   is compared in the byte API's lossy UTF-8 representation: each of its
+   three bytes is ill-formed on its own, so all three U+FFFDs must be present.
+4. **ToASCII is compared with columns 4 and 5.** The result must be an error
+   if and only if column 5 lists status codes. Only success returns a string,
+   which must equal column 4 exactly.
 5. **The kind of error is compared with the status codes.** ToUnicode must
    give `EmptyLabel` exactly when the only status code is `X4_2`. ToASCII
    must give `DnsLength` exactly when the only status codes are `A4_1` and
@@ -220,13 +227,13 @@ surrogate stays in the string as a surrogate.
 7. The `idna` crate is called directly with the same settings, and with its
    own DNS length verification. Its ToUnicode may miss an expected error only
    where the only status code is `X4_2`, and the library must report
-   `EmptyLabel` there. In every other respect the two must agree: the same
-   ToUnicode string, the same ToUnicode verdict, the same ToASCII result.
+   `EmptyLabel` there. If its ToUnicode string fails the comparison in
+   step 3, the row must expect an error and the library's string must pass.
+   In every other respect the two must agree: the same ToUnicode string,
+   the same ToUnicode verdict, the same ToASCII result.
 
-What is not compared: the status codes one by one, because the file's header
-says "Implementations need only record that there is an error"; and the
-string that ToUnicode returns together with an error, which is for display
-only.
+The suite does not compare the status codes one by one: the file's header
+says "Implementations need only record that there is an error".
 
 **Skipped lines:** none. All 6,391 tests are run. The two tests whose source
 has an unpaired surrogate, on lines 548 and 549, are not skipped either: the
@@ -238,11 +245,12 @@ them, and this suite feeds them as bytes and requires that they are rejected.
 | What | Count |
 |---|---|
 | Tests in the file | 6,391 |
-| ToUnicode: tests that expect an error / a value | 5,730 / 661 |
+| ToUnicode: tests that expect an error / success | 5,730 / 661 |
 | ToASCII: tests that expect an error / a value | 5,842 / 549 |
 | ToUnicode failures | 0 |
 | ToASCII failures | 0 |
-| ToUnicode values equal to column 2 | 661 |
+| ToUnicode strings matching column 2 | 6,391 |
+| ... of which on rows that expect an error | 5,730 |
 | ToASCII values equal to column 4 | 549 |
 | Sources that are not UTF-8, both rejected as `IllFormedUtf8` | 2, on lines 548 and 549 |
 | Sources also run as `str`, with the same results | 6,389 |
@@ -250,18 +258,25 @@ them, and this suite feeds them as bytes and requires that they are rejected.
 | ToUnicode errors by kind: `Processing` / `EmptyLabel` / `IllFormedUtf8` / `DnsLength` | 5,678 / 50 / 2 / 0 |
 | ToASCII errors by kind: `Processing` / `DnsLength` / `IllFormedUtf8` / `EmptyLabel` | 5,678 / 162 / 2 / 0 |
 | ToUnicode tests on which the `idna` crate alone misses the expected error | 50 |
+| ToUnicode error rows on which the `idna` crate alone misses column 2 | 127 |
 | Other differences between the library and the `idna` crate | 0 |
 
-The 50 are what the library adds to the `idna` crate: the rule that the
-result of ToUnicode is an error if it is empty or has an empty label, other
-than a single root label at the end.
+The 50 verdicts differ because the library reports an empty name or an empty
+label other than a single root label at the end. The 127 strings differ on
+invalid Punycode labels. Mapping and normalization precede decoding; the
+decoded label is checked, not mapped again. For example, `xn--u-ccb` decodes
+to `u` followed by U+0308, which fails the NFC check. `xn--ascii-` decodes
+to `ascii`, which fails the non-ASCII requirement. Both still return the
+decoded string with an error.
 
 ```text
 CONFORMANCE uts46_idna_test_v2
 unicode_version=17.0.0
 lines=6391
 to_unicode_expect_error=5730
-to_unicode_expect_value=661
+to_unicode_expect_success=661
+to_unicode_values_matched=6391
+to_unicode_error_values_matched=5730
 to_unicode_failures=0
 to_ascii_expect_error=5842
 to_ascii_expect_value=549
@@ -275,6 +290,7 @@ to_unicode_empty_label_errors=50
 to_ascii_processing_errors=5678
 to_ascii_dns_length_errors=162
 idna_crate_alone_to_unicode_misses=50
+idna_crate_alone_to_unicode_value_misses=127
 other_differences_from_idna_crate=0
 ```
 
@@ -484,14 +500,14 @@ version.
 
 ### How the check is made
 
-For each of the 1,114,112 code points, surrogates included, the library's
-category is compared with three sources that share no code with the dataset
-build.
+The suite compares the library's category with **two Unicode 17.0.0
+references** for every code point from U+0000 to U+10FFFF. Neither
+comparison skips UNASSIGNED code points or surrogates.
 
-1. **`Idna2008.txt` 17.0.0.** The suite checks that the file's first line is
-   `# Idna2008-17.0.0.txt`, and reads it with a reader of its own, which
-   refuses a file with a gap or an overlap or one that stops before U+10FFFF.
-   The category must be equal for every code point.
+1. **`Idna2008.txt` 17.0.0.** This is the same file the dataset build
+   uses. The suite checks that its first line is `# Idna2008-17.0.0.txt`
+   and parses the ranges and property names independently. It rejects a
+   gap, an overlap or a file that stops before U+10FFFF.
 
 2. **A derivation from the RFC.** The ten categories of RFC 5892 section 2
    and the algorithm of section 3 are written out in the test file, over
@@ -517,27 +533,34 @@ build.
    and otherwise DISALLOWED. The derived value must equal the library's for
    every code point.
 
-3. **The three IANA tables.** Each table is read whole and must give every
-   code point exactly one value. The library's category must equal the
-   table's for every code point the table does not mark UNASSIGNED.
+**Historical stability.** Each pinned IANA table must cover all 1,114,112
+code points exactly once. Reading a code point is not the same as comparing
+its category. The suite divides each table into two groups:
 
-**The rule for skipped code points.** Nothing is skipped in comparisons 1 and
-2. In comparison 3, a code point that an IANA table marks UNASSIGNED is not
-compared with that table: the table was made for an older Unicode version and
-says nothing about a character that was assigned later. Every other code
-point is compared. That an assigned code point keeps its value from one
-Unicode version to the next is the stability RFC 5892 was designed for, and
-this comparison checks that it held from each of the three versions to
-17.0.0.
+- **Assigned, compared:** PVALID, CONTEXTJ, CONTEXTO and DISALLOWED. This
+  includes surrogates, which are DISALLOWED. Each value must equal the
+  library's value for Unicode 17.0.0. An assigned code point must not
+  revert to UNASSIGNED in a later pinned table, even if it has its original
+  value again in 17.0.0.
+- **UNASSIGNED, skipped in that table's comparison:** the older table
+  cannot predict a later assignment. The suite counts these code points by
+  their value in `Idna2008.txt` 17.0.0. Some remain UNASSIGNED; the rest
+  have become PVALID or DISALLOWED. None became CONTEXTJ or CONTEXTO.
+
+This checks stability across the four snapshots, not intermediate versions.
+The same code point can be compared in more than one historical table.
 
 **Expected counts.**
 
 | What | Count |
 |---|---|
-| Code points compared with each source | 1,114,112 |
-| ... of which surrogates | 2,048 |
-| Differences, over all three comparisons | 0 |
+| Code points compared with `Idna2008.txt` 17.0.0 | 1,114,112 |
+| Code points compared with the independent RFC 5892 derivation | 1,114,112 |
+| Surrogates in each of those comparisons | 2,048 |
+| Differences in either comparison or any assigned IANA subset | 0 |
 | Ranges in `Idna2008.txt` | 3,066 |
+| `Idna2008.txt`: PVALID / CONTEXTJ / CONTEXTO | 143,208 / 2 / 25 |
+| `Idna2008.txt`: DISALLOWED / UNASSIGNED | 156,213 / 814,664 |
 
 Code points decided by each branch of the algorithm, in its order:
 
@@ -583,18 +606,27 @@ The IANA tables:
 | CONTEXTJ | 2 | 2 | 2 |
 | CONTEXTO | 25 | 25 | 25 |
 | DISALLOWED | 151,796 | 154,260 | 154,542 |
+| Assigned, compared with the library | 249,769 | 277,021 | 277,575 |
+| Differences among those compared | 0 | 0 | 0 |
 | UNASSIGNED, not compared | 864,343 | 837,091 | 836,537 |
-| Code points compared | 249,769 | 277,021 | 277,575 |
-| Of the UNASSIGNED ones, assigned in 17.0.0 | 49,679 | 22,427 | 21,873 |
+| Of those, still UNASSIGNED in 17.0.0 | 814,664 | 814,664 | 814,664 |
+| Of those, assigned by 17.0.0 | 49,679 | 22,427 | 21,873 |
+| ... now PVALID | 45,262 | 20,474 | 20,202 |
+| ... now DISALLOWED | 4,417 | 1,953 | 1,671 |
 
-In each column the compared and the UNASSIGNED code points add up to
-1,114,112.
+In each column, `assigned_compared` plus `unassigned_skipped` is 1,114,112.
+The skipped count is `still_unassigned` plus `assigned_since`. The latter
+is the sum of `unassigned_to_pvalid` and `unassigned_to_disallowed`.
 
 ```text
 CONFORMANCE rfc5892_derived_property
 unicode_version=17.0.0
 code_points=1114112
 surrogates=2048
+idna2008_txt_compared=1114112
+idna2008_txt_differences=0
+rfc5892_derivation_compared=1114112
+rfc5892_derivation_differences=0
 differences=0
 idna2008_txt_ranges=3066
 decided_by_exceptions=41
@@ -619,14 +651,29 @@ join_control=2
 old_hangul_jamo=357
 unassigned=814664
 iana_6.3.0_rows=2470
-iana_6.3.0_compared=249769
+iana_6.3.0_assigned_compared=249769
+iana_6.3.0_assigned_differences=0
 iana_6.3.0_unassigned_skipped=864343
+iana_6.3.0_still_unassigned=814664
+iana_6.3.0_assigned_since=49679
+iana_6.3.0_unassigned_to_pvalid=45262
+iana_6.3.0_unassigned_to_disallowed=4417
 iana_11.0.0_rows=2837
-iana_11.0.0_compared=277021
+iana_11.0.0_assigned_compared=277021
+iana_11.0.0_assigned_differences=0
 iana_11.0.0_unassigned_skipped=837091
+iana_11.0.0_still_unassigned=814664
+iana_11.0.0_assigned_since=22427
+iana_11.0.0_unassigned_to_pvalid=20474
+iana_11.0.0_unassigned_to_disallowed=1953
 iana_12.0.0_rows=2869
-iana_12.0.0_compared=277575
+iana_12.0.0_assigned_compared=277575
+iana_12.0.0_assigned_differences=0
 iana_12.0.0_unassigned_skipped=836537
+iana_12.0.0_still_unassigned=814664
+iana_12.0.0_assigned_since=21873
+iana_12.0.0_unassigned_to_pvalid=20202
+iana_12.0.0_unassigned_to_disallowed=1671
 ```
 
 ## 7. RFC 3492: `rfc3492_punycode_samples`
@@ -698,8 +745,10 @@ failures=0
   line is a source code point, a target sequence and the type `MA`.
 - The examples of UTS #39 revision 32, sections 4 and 4.1, written out as
   code points.
-- The four vectors of `testBidiSkeleton` in ICU's `itspoof.cpp`, written out
-  as code points.
+- The four vectors of
+  [ICU's `testBidiSkeleton`](https://github.com/unicode-org/icu/blob/13890ca760464d6e05b2d59c1593cbdaf524807e/icu4c/source/test/intltest/itspoof.cpp#L234),
+  written out as code points. The same revision contains
+  [`testConfData`](https://github.com/unicode-org/icu/blob/13890ca760464d6e05b2d59c1593cbdaf524807e/icu4c/source/test/intltest/itspoof.cpp#L406).
 
 ### Every mapping, by ICU's method
 
@@ -775,14 +824,26 @@ Each is asserted with its exact value.
 
 Each must hold with the shortcut and without it.
 
+Separate regression tests cover nearest-strong lookup across isolates (N0)
+and the 63-opening limit (BD16). The published `unicode-bidi` 0.3.18 predates
+the upstream fixes for [backward traversal](https://github.com/servo/unicode-bidi/commit/1743dcf9894c7d8f59e449961a6ac860cc570f3d)
+and [stack overflow](https://github.com/servo/unicode-bidi/commit/410b31ebb74b3d6b29da03bbcbde0b608de0b1f4).
+For those cases the library resolves the enclosing text without the contents
+of child isolates and disables pairing in overflowing sequences. Original
+characters are retained for reordering and mirroring. These checks do not
+claim exhaustive UAX #9 conformance.
+
 ### Where the internal skeleton is not idempotent
 
-UTS #39 says that the skeleton of a skeleton is that skeleton. With the
-17.0.0 data it is not, for exactly 13 code points: U+01C4, U+01C5, U+01C6,
+The final NFD step can introduce a character mapped on a second pass. For
+the internal skeleton with 17.0.0 data this happens for exactly 13 individual
+code points: U+01C4, U+01C5, U+01C6,
 U+048B, U+321D, U+FBA4, U+FBA5, U+FBB0, U+FBB1, U+FE81, U+FE82, U+FEF5 and
 U+FEF6. The suite takes the internal skeleton of every character twice and
 asserts that the result changes for these 13 and for no other, among the
 6,565 mapped code points and among all 1,112,064 scalar values.
+This is not a count for the public left-to-right or bidirectional skeleton:
+reapplying the display algorithm can reorder even an unchanged prototype.
 
 ```text
 CONFORMANCE uts39_skeleton
@@ -949,23 +1010,24 @@ not_in_unicode_data=6
 ### `crate_licence_files`
 
 The published crate holds only the files of its own directory, so that
-directory has copies of `LICENSE`, `NOTICE` and `LICENSES/Unicode-3.0.txt`.
-Each of the 3 copies must be byte for byte the file at the repository root.
-The crate's `LICENSES` directory must hold nothing but the Unicode licence,
-and that text must be the one pinned at `data/sources/unicode/LICENSE.txt`.
+directory has copies of `LICENSE`, `NOTICE`, `LICENSES/CC-BY-4.0.txt` and
+`LICENSES/Unicode-3.0.txt`. All four must match the root files byte for byte.
+The crate's `LICENSES` directory must hold only those two texts. The Unicode
+licence must also equal the one pinned at `data/sources/unicode/LICENSE.txt`.
 
 ```text
 CONFORMANCE crate_licence_files
-files=3
+files=4
 differences=0
 ```
 
 ## 11. Fuzzing
 
-Fuzzing looks for inputs that no test file contains. It is run on this
-cadence:
+The fuzz workflow defines the following cadence. GitHub runs scheduled jobs
+from the default branch, not from a pull request. Only a run with the
+`schedule` event demonstrates that the timer fired.
 
-- On every pull request, required: replay the committed corpus of every fuzz
+- On every pull request, suitable as a required check: replay the committed corpus of every fuzz
   target. This is deterministic.
 - On every pull request, informational only: 60 seconds of fuzzing per
   target. A crash here does not block the merge.
@@ -975,8 +1037,7 @@ cadence:
 - The nightly toolchain is pinned to a date, and `fuzz/Cargo.lock` is
   committed.
 
-A required check never fails at random: the only fuzzing that can block a
-merge is the replay of a fixed corpus.
+Repository rules determine whether the deterministic replay blocks a merge.
 
 ### The targets and what they assert
 
@@ -1004,7 +1065,7 @@ the encoder of the `idna` crate encodes and its decoder rejects, because the
 decoder adds each number it reads to that index.
 Examples that do not hold, and so are not fuzzed: `encode(decode(s)) == s`,
 because more than one Punycode string decodes to the same text; and skeleton
-idempotence, because of the 13 code points in section 8.
+idempotence, which fails even for the internal skeleton (section 8).
 
 ### How the workflow runs them
 
@@ -1067,9 +1128,9 @@ on signed fixtures assert each refusal by name.
   of a specification. It cannot show more than its input tests. The clearest
   case is section 5: `IdnaTestV2.txt` does not test the CONTEXTO rules, so
   the unit tests of the library carry them.
-- On a test of `IdnaTestV2.txt` that expects a ToUnicode error, the string
-  the library returns is not compared with the file. The library documents
-  that string as being for display only.
+- A ToUnicode string returned with an error is for display only, not a usable
+  name. The comparison in section 4 checks it against the file but does not
+  prescribe which characters an implementation must replace with U+FFFD.
 - The UTS #39 definition leaves details of the bidirectional skeleton open,
   and implementations settle them differently. The suite pins the cases
   UTS #39 and ICU give. The module documentation of `skeleton` lists the

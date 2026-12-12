@@ -5,8 +5,8 @@ and confusable characters. A Rust library with a versioned dataset derived
 from Unicode's own data files, and conformance suites that hold it to the
 specifications.
 
-**Status: early development.** The interface may still change. No dataset
-release has been signed yet, and no release key has been published.
+Dataset 1 and its provenance manifest are signed separately. See the
+[verification instructions](docs/verify.md) and [release key](KEYS.md).
 
 ## What the library does
 
@@ -90,7 +90,7 @@ script and no `unsafe` code, and it does no input or output.
 
 ## Unicode version: 17.0.0
 
-Every result that depends on Unicode comes from one Unicode version, 17.0.0.
+With the embedded dataset, Unicode-dependent results use Unicode 17.0.0.
 Character properties and normalisation come from the ICU4X crates in version
 2.1, whose data is Unicode 17.0, and the dataset is built from the Unicode
 17.0.0 data files. The dependency requirements hold a build to that data,
@@ -120,10 +120,10 @@ cargo run -p xtask -- check-dataset    # the committed dataset is what they buil
 ```
 
 `Dataset::from_verified` loads a dataset at run time after checking its
-minisign signature against a public key the caller passes in. The dataset
-compiled into the crate is part of the crate's source; no signature is
-checked when it is loaded. [KEYS.md](KEYS.md) will carry the release key from
-the first dataset release on.
+minisign signature against a public key the caller passes in. Check its
+Unicode version against `versions().unicode_version` and reject dataset
+versions older than your minimum. The embedded dataset is verified once,
+at first use, with the public key packaged in the crate.
 
 ## Conformance
 
@@ -132,9 +132,9 @@ IANA files. Each is a hard pass or fail with exact counts.
 
 | Suite | What it asserts |
 |---|---|
-| UTS #46 | All 6,391 tests of `IdnaTestV2.txt` 17.0.0, ToUnicode and ToASCII, with no failure |
+| UTS #46 | All 6,391 non-transitional cases: both statuses, all ToUnicode results (including 5,730 error displays under the replacement-character rule) and successful ToASCII outputs |
 | Strict IDNA2008 | The subset of `IdnaTestV2.txt` its header prescribes: 3,025 tests skipped and 3,366 kept; all 2,977 that expect an error are rejected, all 389 that expect a value are accepted with the expected A-labels, and all 3,025 skipped tests are rejected |
-| RFC 5892 | The category of all 1,114,112 code points equals `Idna2008.txt` 17.0.0, a derivation from the RFC over ICU4X properties, and IANA's tables for Unicode 6.3.0, 11.0.0 and 12.0.0 wherever they have a value |
+| RFC 5892 | All 1,114,112 code points against `Idna2008.txt` 17.0.0 and an independent derivation over ICU4X properties. Separate assigned-entry checks against IANA 6.3.0, 11.0.0 and 12.0.0, not a 17.0.0 IANA table |
 | RFC 3492 | The 19 sample strings: all decode exactly; all encode to the printed string when ASCII case is ignored |
 | UTS #39 | Of the 6,565 mappings of `confusables.txt` 17.0.0, 1,066 are skipped by ICU's method and the other 5,499 give the expected skeleton; the examples of UTS #39 section 4 and ICU's four bidirectional vectors |
 | Unicode version lock | ICU4X's data, the dataset and the bracket table of `unicode-bidi` are all Unicode 17.0.0 |
@@ -156,8 +156,9 @@ attaches it to each release.
 Six fuzz targets in `fuzz/` look for inputs the suites do not have: one for
 the dataset parser, one for the signature check, one for Punycode, one for
 UTS #46, one for strict validation and one for the skeletons. CI replays
-their committed corpus on every pull request and fuzzes every night; section
-11 of [docs/conformance.md](docs/conformance.md) has the details.
+their committed corpus on pull requests. The workflow schedules longer runs
+at 03:17 UTC once it is on the default branch. See section 11 of
+[docs/conformance.md](docs/conformance.md).
 
 ## Documents
 
@@ -166,7 +167,7 @@ their committed corpus on every pull request and fuzzes every night; section
 | [docs/conformance.md](docs/conformance.md) | How each conformance suite is run and what it asserts; why Unicode 17.0.0; the strict IDNA2008 profile; how fuzzing is run |
 | [docs/dataset-format.md](docs/dataset-format.md) | The data file format and the manifest, complete enough to write a second reader |
 | [docs/verify.md](docs/verify.md) | How a dataset release is verified, with minisign and with the library |
-| [KEYS.md](KEYS.md) | The key that signs dataset releases. None has been published yet |
+| [KEYS.md](KEYS.md) | Public signing key, fingerprint and rotation procedure |
 | [fuzz/README.md](fuzz/README.md) | The fuzz targets: what each asserts, how to run them, and how their corpus is made |
 | [crates/confusable-domains/README.md](crates/confusable-domains/README.md) | The page for users of the crate |
 | [CHANGELOG.md](CHANGELOG.md) | What changed |

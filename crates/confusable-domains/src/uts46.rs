@@ -62,7 +62,7 @@
 //! # What is added to the `idna` crate
 //!
 //! The processing is done by the [`idna`](https://crates.io/crates/idna)
-//! crate, with the character data of ICU4X. This module adds three things:
+//! crate, with the character data of ICU4X. This module adds:
 //!
 //! - **The empty-label rule in ToUnicode.** The result is an error if it is
 //!   empty or has an empty label, except that one empty label at the very
@@ -70,6 +70,10 @@
 //!   The UTS #46 test file expects this error (its status code `X4_2`), and
 //!   the `idna` crate does not report it. So `a..b`, `.a`, `.` and the empty
 //!   string are errors, and `a.` is not.
+//! - **The decoded form of an invalid Punycode label in ToUnicode.** Mapping
+//!   and normalization precede Punycode decoding. A label that decodes but
+//!   fails validation is still shown in decoded form, not mapped a second
+//!   time or left in its `xn--` form.
 //! - **Entry points for bytes.** [`to_unicode_bytes`] and [`to_ascii_bytes`]
 //!   take input that may not be UTF-8 and report ill-formed input as an
 //!   error of its own.
@@ -176,9 +180,10 @@ impl std::error::Error for Uts46Error {}
 ///
 /// The string is returned whether or not there is an error, because UTS #46
 /// converts as much as it can. **When the result is an error the string is
-/// for showing to a person only**; it must not be used as a name. Where the
-/// `idna` crate finds a problem it puts U+FFFD REPLACEMENT CHARACTER in the
-/// string; the empty-label rule leaves the string as it is.
+/// for showing to a person only**; it must not be used as a name. It may
+/// contain U+FFFD REPLACEMENT CHARACTER in place of invalid characters.
+/// Always check the result: even a processing error can leave no marker.
+/// For example, `xn--ascii-` decodes to `ascii` but is not a valid A-label.
 ///
 /// ```
 /// use confusable_domains::uts46::{to_unicode, Uts46Error};
@@ -294,7 +299,10 @@ fn ill_formed(name: &[u8]) -> Option<Uts46Error> {
 /// it takes precedence over what the processing reports.
 fn unicode_of(name: &[u8], ill_formed: Option<Uts46Error>) -> (String, Result<(), Uts46Error>) {
     let (unicode, processed) = Uts46::new().to_unicode(name, AsciiDenyList::STD3, Hyphens::Check);
-    let unicode = unicode.into_owned();
+    let mut unicode = unicode.into_owned();
+    if processed.is_err() {
+        unicode = display_decoded_labels(name, unicode);
+    }
     let result = if let Some(error) = ill_formed {
         Err(error)
     } else if processed.is_err() {
@@ -305,6 +313,86 @@ fn unicode_of(name: &[u8], ill_formed: Option<Uts46Error>) -> (String, Result<()
         Ok(())
     };
     (unicode, result)
+}
+
+/// UTS #46 section 4, step 4: validate the decoded label, don't map it
+/// again. On error `idna` can show the result of that second mapping or
+/// keep an `xn--` label whose payload decodes to ASCII or to nothing.
+/// Correct only the display; the original error still takes precedence.
+fn display_decoded_labels(name: &[u8], shown: String) -> String {
+    // Mapping can produce both the prefix and the label separators. For
+    // ASCII the only mapping needed is case, handled when decoding below.
+    let mut source = String::from_utf8_lossy(name);
+    if !source.is_ascii() {
+        let mapper = icu_normalizer::uts46::Uts46MapperBorrowed::new();
+        source = mapper
+            .map_normalize(source.chars())
+            .collect::<String>()
+            .into();
+    }
+
+    // Copy unchanged spans only when a label needs correction. In particular
+    // don't shift the rest of a long name once for each invalid label.
+    let mut corrected = String::new();
+    let mut copied = 0;
+    let mut start = 0;
+    for (label, marked) in source.split('.').zip(shown.split('.')) {
+        let end = start + marked.len();
+        if let Some(decoded) = decoded_error_label(label, marked) {
+            corrected.push_str(&shown[copied..start]);
+            corrected.extend(decoded);
+            copied = end;
+        }
+        start = end + 1;
+    }
+    if copied == 0 {
+        return shown;
+    }
+    corrected.push_str(&shown[copied..]);
+    corrected
+}
+
+/// A replacement for a marked label, if decoding changes what is shown.
+fn decoded_error_label(label: &str, marked: &str) -> Option<Vec<char>> {
+    if !label.get(..4)?.eq_ignore_ascii_case("xn--") || !marked.contains('\u{FFFD}') {
+        return None;
+    }
+    let payload = &label[4..];
+    // Keep the same bound on quadratic work as `idna`, even on error.
+    if payload.len() > 2000 {
+        return None;
+    }
+    let mut decoded = idna::punycode::decode(payload)?;
+    if decoded.len() == marked.chars().count() {
+        // Keep the crate's markers. Where it substituted a mapped character
+        // instead, mark the invalid character at that position as well.
+        let mut changed = false;
+        for (c, shown) in decoded.iter_mut().zip(marked.chars()) {
+            *c = c.to_ascii_lowercase();
+            if *c != shown {
+                *c = '\u{FFFD}';
+                changed |= shown != '\u{FFFD}';
+            }
+        }
+        return changed.then_some(decoded);
+    }
+
+    // There is no positional correspondence after composition, expansion,
+    // or rejection of an ASCII-only decode. Show the decoded sequence,
+    // marking forbidden ASCII and characters that would map or disappear.
+    let mapper = icu_normalizer::uts46::Uts46MapperBorrowed::new();
+    for c in &mut decoded {
+        *c = c.to_ascii_lowercase();
+        let allowed = if c.is_ascii() {
+            c.is_ascii_alphanumeric() || *c == '-'
+        } else {
+            mapper.normalize_validate(std::iter::once(*c)).eq([*c])
+        };
+        if !allowed {
+            *c = '\u{FFFD}';
+        }
+    }
+    Some(decoded)
 }
 
 /// ToASCII for bytes that the caller knows to be well-formed, or leaves to
@@ -472,6 +560,30 @@ mod tests {
         assert_eq!(unicode("a..b_").1, Err(Uts46Error::Processing));
         // Line 402: an empty label and misplaced hyphens.
         assert_eq!(unicode("a.b..-q--a-.e").1, Err(Uts46Error::Processing));
+    }
+
+    #[test]
+    fn to_unicode_shows_decoded_labels_even_when_validation_fails() {
+        for (name, shown) in [
+            // ASCII-only and empty decodes still fail processing.
+            ("xn--", ""),
+            ("xn--ASCII-", "ascii"),
+            ("XN--A_B-.xn--.ORG", "a\u{FFFD}b..org"),
+            // Mapping can create the prefix and change the separators.
+            ("a。ＸＮ－－abc-。B", "a.abc.b"),
+            // Decoded text is checked for NFC, not converted to NFC.
+            ("xn--u-ccb", "u\u{0308}"),
+            // U+1F104 would expand to "3," if mapped a second time.
+            ("xn--x07h", "\u{FFFD}"),
+            // Both Georgian capitals are invalid, not just the first.
+            ("xn--gnd9b297j", "\u{FFFD}\u{2B23}\u{FFFD}"),
+        ] {
+            assert_eq!(
+                unicode(name),
+                rejected(shown, Uts46Error::Processing),
+                "{name:?}"
+            );
+        }
     }
 
     #[test]

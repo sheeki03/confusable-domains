@@ -9,8 +9,8 @@ to, whether it is valid and which rule it breaks, which characters it holds
 and which other names it resembles. What to do about it is the caller's
 decision.
 
-**Status: early development.** The interface may still change, and no dataset
-release has been signed yet.
+The crate includes dataset 1, its provenance manifest, both detached
+signatures and the public verification key.
 
 ## What it does
 
@@ -88,7 +88,7 @@ network.
 
 ## One Unicode version: 17.0.0
 
-Every result that depends on Unicode comes from one Unicode version, 17.0.0.
+With the embedded dataset, Unicode-dependent results use Unicode 17.0.0.
 Character properties and normalisation come from the ICU4X crates in version
 2.1, whose data is Unicode 17.0, and the dataset is built from the Unicode
 17.0.0 data files. The dependency requirements hold a build to that data,
@@ -121,12 +121,13 @@ which is compiled into the crate.
 detached [minisign](https://jedisct1.github.io/minisign/) signature against a
 public key the caller passes in, before it parses a byte.
 
-**No release key has been published yet**, and no dataset release has been
-signed. The dataset compiled into the crate is part of the crate's source and
-is trusted the way the code is; no signature is checked when it is loaded.
-`KEYS.md` in the repository will carry the key when the first dataset release
-is made, and `docs/verify.md` in the repository says how a release is
-verified.
+`Dataset::embedded()` verifies the data once at first use with
+`dataset::RELEASE_PUBLIC_KEY`. Trust in that key depends on trust in the
+crate. For external files, pin a trusted key and check the Unicode version
+against `versions().unicode_version` and the dataset version against your
+minimum. A signature does not guarantee compatibility or freshness.
+See [KEYS.md](https://github.com/sheeki03/confusable-domains/blob/main/KEYS.md)
+and the [verification guide](https://github.com/sheeki03/confusable-domains/blob/main/docs/verify.md).
 
 ## What it is tested against
 
@@ -135,9 +136,9 @@ Unicode and IANA files. Each is a hard pass or fail with exact counts.
 
 | Suite | What it asserts |
 |---|---|
-| UTS #46 | All 6,391 tests of `IdnaTestV2.txt` 17.0.0, ToUnicode and ToASCII, with no failure |
+| UTS #46 | All 6,391 non-transitional cases: both statuses, all ToUnicode results (including 5,730 error displays under the replacement-character rule) and successful ToASCII outputs |
 | Strict IDNA2008 | The subset of `IdnaTestV2.txt` its header prescribes: 3,025 tests skipped and 3,366 kept; all 2,977 that expect an error are rejected, all 389 that expect a value are accepted with the expected A-labels, and all 3,025 skipped tests are rejected |
-| RFC 5892 | The category of all 1,114,112 code points equals `Idna2008.txt` 17.0.0, a derivation from the RFC over ICU4X properties, and IANA's tables for Unicode 6.3.0, 11.0.0 and 12.0.0 wherever they have a value |
+| RFC 5892 | All 1,114,112 code points against `Idna2008.txt` 17.0.0 and an independent derivation over ICU4X properties. Separate assigned-entry checks against IANA 6.3.0, 11.0.0 and 12.0.0, not a 17.0.0 IANA table |
 | RFC 3492 | The 19 sample strings: all decode exactly; all encode to the printed string when ASCII case is ignored |
 | UTS #39 | Of the 6,565 mappings of `confusables.txt` 17.0.0, 1,066 are skipped by ICU's method and the other 5,499 give the expected skeleton; the examples of UTS #39 section 4 and ICU's four bidirectional vectors |
 | Unicode version lock | ICU4X's data, the dataset and the bracket table of `unicode-bidi` are all Unicode 17.0.0 |
@@ -157,7 +158,7 @@ not part of the published crate, because the files they read are not.
 The code is under the GNU Affero General Public License, version 3 only
 (`LICENSE`). The dataset in `data/` is derived from Unicode data files and is
 under the Unicode License v3 (`LICENSES/Unicode-3.0.txt`). `NOTICE` lists the
-third-party material. This file is part of the crate and is under the same
-licence as its code.
+third-party material. This README and the project's API prose are CC BY 4.0
+(`LICENSES/CC-BY-4.0.txt`). Code examples follow the code licence.
 
-The crate's licence expression is `AGPL-3.0-only AND Unicode-3.0`.
+The crate's licence expression is `AGPL-3.0-only AND Unicode-3.0 AND CC-BY-4.0`.

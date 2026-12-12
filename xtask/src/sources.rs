@@ -51,6 +51,16 @@ impl Pins {
                     index + 1
                 ));
             };
+            // The list is used on Unix and Windows. Reject aliases, parent
+            // components and drive prefixes before joining with the root.
+            if rel.contains(['\\', ':'])
+                || rel.split('/').any(|part| matches!(part, "" | "." | ".."))
+            {
+                return Err(format!(
+                    "{SUMS_FILE} line {}: invalid relative path",
+                    index + 1
+                ));
+            }
             if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return Err(format!(
                     "{SUMS_FILE} line {}: not a SHA-256 digest",
@@ -160,16 +170,19 @@ fn list_files(root: &Path, dir: &Path, out: &mut BTreeSet<String>) -> Result<(),
 pub fn verify_sources(sources: &Path) -> Result<usize, String> {
     let pins = Pins::read(sources)?;
 
-    let mut problems = Vec::new();
-    for rel in pins.paths() {
-        if let Err(problem) = read_pinned(sources, &pins, rel) {
-            problems.push(problem);
-        }
-    }
-
+    // Enumerate before opening a listed path, so a symlink is rejected
+    // before it can redirect a read outside the sources directory.
     let mut present = BTreeSet::new();
     list_files(sources, sources, &mut present)?;
     present.remove(SUMS_FILE);
+    let mut problems = Vec::new();
+    for rel in pins.paths() {
+        if !present.contains(rel) {
+            problems.push(format!("{rel}: missing from the source directory"));
+        } else if let Err(problem) = read_pinned(sources, &pins, rel) {
+            problems.push(problem);
+        }
+    }
     for extra in present.iter().filter(|rel| pins.digest(rel).is_none()) {
         problems.push(format!("{extra}: present but not listed in {SUMS_FILE}"));
     }
@@ -219,6 +232,21 @@ mod tests {
         assert!(Pins::parse("abc  file\n")
             .unwrap_err()
             .contains("not a SHA-256 digest"));
+        for rel in [
+            "",
+            "/outside",
+            "../outside",
+            "x/../y",
+            "x//y",
+            "./x",
+            "x\\y",
+            "C:/x",
+        ] {
+            assert!(
+                Pins::parse(&format!("{DIGEST_A}  {rel}\n")).is_err(),
+                "{rel}"
+            );
+        }
         let twice = format!("{DIGEST_A}  f\n{DIGEST_A}  f\n");
         assert!(Pins::parse(&twice).unwrap_err().contains("listed twice"));
     }

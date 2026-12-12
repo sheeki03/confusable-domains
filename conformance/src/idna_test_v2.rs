@@ -136,8 +136,8 @@ pub struct IdnaTest {
     pub line: usize,
     /// Column 1: the string to process.
     pub source: TestString,
-    /// Column 2: the result of toUnicode. It is meaningful as an exact value
-    /// only when `to_unicode_status` is empty.
+    /// Column 2: the result of toUnicode, including when it reports an error.
+    /// See [`Self::matches_to_unicode`] for the comparison rule.
     pub to_unicode: TestString,
     /// Column 3: the status codes of toUnicode. Empty means no error.
     pub to_unicode_status: Vec<String>,
@@ -153,6 +153,34 @@ impl IdnaTest {
     /// Whether toUnicode must report an error for this source.
     pub fn to_unicode_expects_error(&self) -> bool {
         !self.to_unicode_status.is_empty()
+    }
+
+    /// Compares the returned string to column 2, independently of the
+    /// returned status. On an error row, U+FFFD in the *actual* string can
+    /// stand for one expected character. A success must match exactly.
+    ///
+    /// An unpaired surrogate is not a character Rust can return. Its three
+    /// bytes from [`TestString::to_bytes`] are three separate ill-formed
+    /// UTF-8 subparts, so the byte API must show exactly three U+FFFDs there.
+    pub fn matches_to_unicode(&self, actual: &str) -> bool {
+        let mut chars = actual.chars();
+        for &expected in self.to_unicode.code_points() {
+            let Some(c) = chars.next() else {
+                return false;
+            };
+            if u32::from(c) == expected {
+                continue;
+            }
+            if c != char::REPLACEMENT_CHARACTER || !self.to_unicode_expects_error() {
+                return false;
+            }
+            if is_surrogate(expected)
+                && !chars.by_ref().take(2).eq([char::REPLACEMENT_CHARACTER; 2])
+            {
+                return false;
+            }
+        }
+        chars.next().is_none()
     }
 
     /// Whether toASCII, without transitional processing, must report an
@@ -456,6 +484,38 @@ mod tests {
         assert!(test.to_ascii_n_status.is_empty());
         assert!(!test.to_unicode_expects_error());
         assert!(!test.to_ascii_n_expects_error());
+    }
+
+    #[test]
+    fn only_an_actual_replacement_on_an_error_row_is_a_wildcard() {
+        let test = one("a\\x{F0000}b; ; [V7]; ; ; ;");
+        assert!(test.matches_to_unicode("a\u{F0000}b"));
+        assert!(test.matches_to_unicode("a\u{FFFD}b"));
+        for wrong in [
+            "axb",
+            "a\u{FFFD}c",
+            "a\u{FFFD}",
+            "a\u{FFFD}bc",
+            "a\u{FFFD}\u{FFFD}b",
+        ] {
+            assert!(!test.matches_to_unicode(wrong), "{wrong:?}");
+        }
+        let two = one("a__b; ; [U1]; ; ; ;");
+        assert!(two.matches_to_unicode("a\u{FFFD}\u{FFFD}b"));
+        assert!(!two.matches_to_unicode("a\u{FFFD}b"));
+        assert!(!one("a\\uFFFDb; ; [V7]; ; ; ;").matches_to_unicode("axb"));
+        assert!(!one("axb; ; ; ; ; ;").matches_to_unicode("a\u{FFFD}b"));
+        assert!(!one("xn--; \"\"; [P4]; ; ; ;").matches_to_unicode("\u{FFFD}"));
+    }
+
+    #[test]
+    fn surrogate_comparison_requires_the_lossy_byte_representation_in_place() {
+        let test = one("A\\uD900Z; a\\uD900z; [V7]; ; [V7, A3]; ;");
+        assert!(test.matches_to_unicode("a\u{FFFD}\u{FFFD}\u{FFFD}z"));
+        assert!(!test.matches_to_unicode("a\u{FFFD}z"));
+        assert!(!test.matches_to_unicode("a\u{FFFD}x\u{FFFD}z"));
+        assert!(!test.matches_to_unicode("a\u{FFFD}\u{FFFD}\u{FFFD}Z"));
+        assert!(!test.matches_to_unicode("a\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}z"));
     }
 
     #[test]

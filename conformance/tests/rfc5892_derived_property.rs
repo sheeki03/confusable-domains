@@ -3,33 +3,29 @@
 //! The IDNA derived property of RFC 5892, code point by code point.
 //!
 //! RFC 5892 gives every code point one of five values: PVALID, CONTEXTJ,
-//! CONTEXTO, DISALLOWED or UNASSIGNED. The library takes the value from its
-//! dataset. This suite compares that value, for all 1,114,112 code points
-//! from U+0000 to U+10FFFF, surrogates included, with three other sources
-//! that share nothing with the dataset build:
+//! CONTEXTO, DISALLOWED or UNASSIGNED. The suite compares the embedded
+//! dataset with two Unicode 17.0.0 sources for every code point:
 //!
-//! 1. **`Idna2008.txt` 17.0.0**, the table the Unicode Consortium publishes,
-//!    read here by code written for this suite.
+//! 1. **`Idna2008.txt` 17.0.0**, the input to the dataset build, read here
+//!    with an independent parser.
 //! 2. **A derivation from the RFC itself.** Section 2 of RFC 5892 defines
 //!    ten categories of code points in terms of Unicode properties, and
 //!    section 3 gives the algorithm that turns them into the value. Both are
 //!    written out below, over the property data of ICU4X, which is
 //!    Unicode 17.0.0. The two lists the RFC gives as code points, Exceptions
 //!    and BackwardCompatible, are copied from its text.
-//! 3. **Three of the tables IANA publishes**, those for Unicode 6.3.0,
-//!    11.0.0 and 12.0.0. The one for 12.0.0 is IANA's newest; it has none
-//!    for a later version. An older table can only speak for the code points
-//!    that were assigned in its version, so the comparison covers every code
-//!    point the table does not mark UNASSIGNED. That the value of an
-//!    assigned code point never changed from one version to the next is the
-//!    stability RFC 5892 was designed for, and this is the check that it
-//!    held up to 17.0.0.
+//!
+//! The three historical IANA tables (6.3.0, 11.0.0 and 12.0.0) provide a
+//! separate stability check. Only values other than UNASSIGNED enter that
+//! comparison. The suite classifies each historical UNASSIGNED code point
+//! by its Unicode 17.0.0 value instead.
 //!
 //! Hard assertions, all with exact counts:
 //!
-//! - 1,114,112 code points are compared with each source, 2,048 of them
-//!   surrogates.
-//! - The list of differences is empty.
+//! - Both Unicode 17.0.0 comparisons cover 1,114,112 code points, including
+//!   2,048 surrogates. No comparison has a difference.
+//! - Once assigned, a code point keeps its value in every later pinned
+//!   table. This says nothing about versions between the snapshots.
 //! - Each of the eleven branches of the algorithm in section 3 decides a
 //!   stated number of code points. Ten of them decide at least one, so none
 //!   of those is dead code here; the eleventh is BackwardCompatible, whose
@@ -41,10 +37,6 @@
 //! - Each IANA table has a stated number of rows and of code points in each
 //!   category, and covers every code point exactly once. The 6.3.0 table has
 //!   three columns and the other two have four.
-//!
-//! Every count was first made by a separate script, with other code and
-//! another implementation of the Unicode properties, before it was written
-//! down here.
 //!
 //! Source: P. Faltstrom, Ed., "The Unicode Code Points and
 //! Internationalized Domain Names for Applications (IDNA)", RFC 5892,
@@ -152,10 +144,8 @@ const EXCEPTIONS_VALUES: [(u32, Idna2008Category); 41] = {
     ]
 };
 
-/// Section 2.7, BackwardCompatible (G): "G: cp is in {}". The set is empty
-/// in the RFC. That it is still empty is part of what this suite checks:
-/// the tables IANA made for later Unicode versions agree with a derivation
-/// that leaves it so.
+/// Section 2.7, BackwardCompatible (G): "G: cp is in {}". The suite checks
+/// that this derivation with the empty set agrees with the published values.
 const BACKWARD_COMPATIBLE: [(u32, Idna2008Category); 0] = [];
 
 /// Section 2.4, IgnorableBlocks (D): the blocks Combining Diacritical Marks
@@ -407,9 +397,16 @@ impl Categories {
 // Readers for the published tables.
 // ---------------------------------------------------------------------------
 
+// Do not use the dataset parser's interpretation of the published names.
 fn category(name: &str, context: &str) -> Idna2008Category {
-    Idna2008Category::from_name(name)
-        .unwrap_or_else(|| panic!("unknown category {name:?}: {context:?}"))
+    match name {
+        "PVALID" => Idna2008Category::Pvalid,
+        "CONTEXTJ" => Idna2008Category::ContextJ,
+        "CONTEXTO" => Idna2008Category::ContextO,
+        "DISALLOWED" => Idna2008Category::Disallowed,
+        "UNASSIGNED" => Idna2008Category::Unassigned,
+        _ => panic!("unknown category {name:?}: {context:?}"),
+    }
 }
 
 fn hex(text: &str, context: &str) -> u32 {
@@ -420,11 +417,41 @@ fn hex(text: &str, context: &str) -> u32 {
     u32::from_str_radix(text, 16).unwrap_or_else(|_| panic!("not a code point: {context:?}"))
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Counts {
+    pvalid: usize,
+    contextj: usize,
+    contexto: usize,
+    disallowed: usize,
+    unassigned: usize,
+}
+
+impl Counts {
+    fn add(&mut self, value: Idna2008Category, count: usize) {
+        match value {
+            Idna2008Category::Pvalid => self.pvalid += count,
+            Idna2008Category::ContextJ => self.contextj += count,
+            Idna2008Category::ContextO => self.contexto += count,
+            Idna2008Category::Disallowed => self.disallowed += count,
+            Idna2008Category::Unassigned => self.unassigned += count,
+        }
+    }
+
+    fn assigned(&self) -> usize {
+        self.pvalid + self.contextj + self.contexto + self.disallowed
+    }
+
+    fn total(&self) -> usize {
+        self.assigned() + self.unassigned
+    }
+}
+
 /// A table that gives every code point one category, built from ranges that
 /// must come in ascending order and leave no gap.
 struct Table {
     categories: Vec<Idna2008Category>,
     ranges: usize,
+    counts: Counts,
 }
 
 impl Table {
@@ -432,6 +459,7 @@ impl Table {
         Table {
             categories: Vec::with_capacity(CODE_POINTS),
             ranges: 0,
+            counts: Counts::default(),
         }
     }
 
@@ -445,8 +473,8 @@ impl Table {
             first <= last && (last as usize) < CODE_POINTS,
             "a bad range: {context:?}"
         );
-        self.categories
-            .resize(self.categories.len() + (last - first) as usize + 1, value);
+        self.counts.add(value, (last - first) as usize + 1);
+        self.categories.resize(last as usize + 1, value);
         self.ranges += 1;
     }
 
@@ -461,10 +489,6 @@ impl Table {
 
     fn get(&self, code_point: u32) -> Idna2008Category {
         self.categories[code_point as usize]
-    }
-
-    fn count(&self, value: Idna2008Category) -> usize {
-        self.categories.iter().filter(|&&c| c == value).count()
     }
 }
 
@@ -543,43 +567,46 @@ struct IanaTable {
     header: &'static [&'static str],
     /// The number of rows after the header.
     rows: usize,
-    pvalid: usize,
-    contextj: usize,
-    contexto: usize,
-    disallowed: usize,
-    unassigned: usize,
+    counts: Counts,
 }
 
+// In chronological order, so an assignment cannot disappear and reappear.
 const IANA_TABLES: [IanaTable; 3] = [
     IanaTable {
         version: "6.3.0",
         header: &["Codepoint", "Property", "Description"],
         rows: 2470,
-        pvalid: 97_946,
-        contextj: 2,
-        contexto: 25,
-        disallowed: 151_796,
-        unassigned: 864_343,
+        counts: Counts {
+            pvalid: 97_946,
+            contextj: 2,
+            contexto: 25,
+            disallowed: 151_796,
+            unassigned: 864_343,
+        },
     },
     IanaTable {
         version: "11.0.0",
         header: &["Codepoint", "Property", "Status", "Description"],
         rows: 2837,
-        pvalid: 122_734,
-        contextj: 2,
-        contexto: 25,
-        disallowed: 154_260,
-        unassigned: 837_091,
+        counts: Counts {
+            pvalid: 122_734,
+            contextj: 2,
+            contexto: 25,
+            disallowed: 154_260,
+            unassigned: 837_091,
+        },
     },
     IanaTable {
         version: "12.0.0",
         header: &["Codepoint", "Property", "Status", "Description"],
         rows: 2869,
-        pvalid: 123_006,
-        contextj: 2,
-        contexto: 25,
-        disallowed: 154_542,
-        unassigned: 836_537,
+        counts: Counts {
+            pvalid: 123_006,
+            contextj: 2,
+            contexto: 25,
+            disallowed: 154_542,
+            unassigned: 836_537,
+        },
     },
 ];
 
@@ -628,11 +655,65 @@ fn read_iana(expected: &IanaTable) -> Table {
     }
     let table = table.finish(&path);
     assert_eq!(table.ranges, expected.rows, "{path}: rows");
+    assert_eq!(table.counts, expected.counts, "{path}: code points");
     table
 }
 
-fn show(code_point: u32) -> String {
-    format!("U+{code_point:04X}")
+#[derive(Default)]
+struct Comparison {
+    compared: usize,
+    differences: usize,
+}
+
+impl Comparison {
+    fn check(
+        &mut self,
+        actual: Idna2008Category,
+        expected: Idna2008Category,
+        report: impl FnOnce(),
+    ) {
+        self.compared += 1;
+        if actual != expected {
+            self.differences += 1;
+            if self.differences <= 20 {
+                report();
+            }
+        }
+    }
+}
+
+struct IanaCoverage {
+    version: &'static str,
+    table: Table,
+    assigned: Comparison,
+    /// Unicode 17.0.0 values for code points marked UNASSIGNED in this table.
+    skipped: Counts,
+}
+
+fn compare_history(
+    code_point: u32,
+    actual: Idna2008Category,
+    published: Idna2008Category,
+    history: &mut [IanaCoverage],
+) {
+    let mut assigned_in = None;
+    for entry in history {
+        let version = entry.version;
+        let then = entry.table.get(code_point);
+        if then == Idna2008Category::Unassigned {
+            // Equality with 17.0.0 on the assigned subset alone would miss
+            // a code point disappearing in an intermediate snapshot.
+            if let Some(older) = assigned_in {
+                panic!("U+{code_point:04X}: assigned in {older} but UNASSIGNED in {version}");
+            }
+            entry.skipped.add(published, 1);
+            continue;
+        }
+        assigned_in = Some(version);
+        entry.assigned.check(actual, then, || {
+            eprintln!("U+{code_point:04X}: the crate has {actual}, IANA {version} has {then}");
+        });
+    }
 }
 
 #[test]
@@ -722,6 +803,32 @@ fn a_table_that_stops_early_is_refused() {
 }
 
 #[test]
+#[should_panic(expected = "U+0000: assigned in 6.3.0 but UNASSIGNED in 11.0.0")]
+fn an_assignment_cannot_disappear_and_return() {
+    use Idna2008Category::{Disallowed, Unassigned};
+    let snapshot = |version, value| {
+        let mut table = Table {
+            categories: Vec::new(),
+            ranges: 0,
+            counts: Counts::default(),
+        };
+        table.push(0, 0, value, "U+0000");
+        IanaCoverage {
+            version,
+            table,
+            assigned: Comparison::default(),
+            skipped: Counts::default(),
+        }
+    };
+    let mut history = [
+        snapshot("6.3.0", Disallowed),
+        snapshot("11.0.0", Unassigned),
+        snapshot("12.0.0", Disallowed),
+    ];
+    compare_history(0, Disallowed, Disallowed, &mut history);
+}
+
+#[test]
 fn rfc5892_derived_property() {
     let dataset = Dataset::embedded();
     assert_eq!(dataset.unicode_version(), "17.0.0");
@@ -734,50 +841,32 @@ fn rfc5892_derived_property() {
     let idna2008 = read_idna2008(&idna2008_text);
     assert_eq!(idna2008.ranges, 3066, "ranges in Idna2008.txt");
 
-    let iana: Vec<(&IanaTable, Table)> = IANA_TABLES
-        .iter()
-        .map(|expected| (expected, read_iana(expected)))
-        .collect();
-    for (expected, table) in &iana {
-        let version = expected.version;
-        assert_eq!(
-            table.count(Idna2008Category::Pvalid),
-            expected.pvalid,
-            "{version}"
-        );
-        assert_eq!(
-            table.count(Idna2008Category::ContextJ),
-            expected.contextj,
-            "{version}"
-        );
-        assert_eq!(
-            table.count(Idna2008Category::ContextO),
-            expected.contexto,
-            "{version}"
-        );
-        assert_eq!(
-            table.count(Idna2008Category::Disallowed),
-            expected.disallowed,
-            "{version}"
-        );
-        assert_eq!(
-            table.count(Idna2008Category::Unassigned),
-            expected.unassigned,
-            "{version}"
-        );
-    }
+    assert_eq!(
+        idna2008.counts,
+        Counts {
+            pvalid: 143_208,
+            contextj: 2,
+            contexto: 25,
+            disallowed: 156_213,
+            unassigned: 814_664,
+        }
+    );
+
+    let mut iana = IANA_TABLES.each_ref().map(|expected| IanaCoverage {
+        version: expected.version,
+        table: read_iana(expected),
+        assigned: Comparison::default(),
+        skipped: Counts::default(),
+    });
 
     let properties = Properties::new();
 
     let mut code_points = 0;
     let mut surrogates = 0;
-    let mut differences: Vec<String> = Vec::new();
+    let mut unicode = Comparison::default();
+    let mut derivation = Comparison::default();
     let mut decided_by: BTreeMap<Branch, usize> = BTreeMap::new();
     let mut members: BTreeMap<char, usize> = BTreeMap::new();
-    // Per IANA table: the code points compared, and those the table has as
-    // UNASSIGNED that have a character today.
-    let mut iana_compared = [0usize; 3];
-    let mut iana_assigned_since = [0usize; 3];
 
     for code_point in 0..=0x10FFFF_u32 {
         code_points += 1;
@@ -786,12 +875,9 @@ fn rfc5892_derived_property() {
 
         // 1. Idna2008.txt.
         let published = idna2008.get(code_point);
-        if actual != published {
-            differences.push(format!(
-                "{}: the crate has {actual}, Idna2008.txt has {published}",
-                show(code_point)
-            ));
-        }
+        unicode.check(actual, published, || {
+            eprintln!("U+{code_point:04X}: the crate has {actual}, Idna2008.txt has {published}");
+        });
 
         // 2. The derivation from RFC 5892 sections 2 and 3.
         let categories = properties.categories(code_point);
@@ -800,38 +886,23 @@ fn rfc5892_derived_property() {
         for (letter, is_member) in categories.memberships() {
             *members.entry(letter).or_default() += usize::from(is_member);
         }
-        if actual != derived {
-            differences.push(format!(
-                "{}: the crate has {actual}, the derivation gives {derived} by {branch:?}",
-                show(code_point)
-            ));
-        }
+        derivation.check(actual, derived, || {
+            eprintln!("U+{code_point:04X}: the crate has {actual}, {branch:?} gives {derived}");
+        });
 
-        // 3. Each IANA table, where it does not say UNASSIGNED.
-        for (index, (expected, table)) in iana.iter().enumerate() {
-            let then = table.get(code_point);
-            if then == Idna2008Category::Unassigned {
-                iana_assigned_since[index] += usize::from(actual != Idna2008Category::Unassigned);
-                continue;
-            }
-            iana_compared[index] += 1;
-            if actual != then {
-                differences.push(format!(
-                    "{}: the crate has {actual}, the IANA table for {} has {then}",
-                    show(code_point),
-                    expected.version
-                ));
-            }
-        }
+        compare_history(code_point, actual, published, &mut iana);
     }
 
-    assert_eq!(code_points, 1_114_112, "code points compared");
+    assert_eq!(code_points, CODE_POINTS);
     assert_eq!(surrogates, 2048, "surrogates compared");
-    assert!(
-        differences.is_empty(),
-        "{} differences, the first of them: {:#?}",
-        differences.len(),
-        differences.iter().take(20).collect::<Vec<_>>()
+    assert_eq!(unicode.compared, CODE_POINTS, "Idna2008.txt");
+    assert_eq!(derivation.compared, CODE_POINTS, "RFC 5892 derivation");
+    let differences = unicode.differences
+        + derivation.differences
+        + iana.iter().map(|t| t.assigned.differences).sum::<usize>();
+    assert_eq!(
+        differences, 0,
+        "first 20 differences per source shown above"
     );
 
     // The branch of section 3 that decides each code point. With no
@@ -868,28 +939,51 @@ fn rfc5892_derived_property() {
     assert_eq!(size('I'), 357, "OldHangulJamo");
     assert_eq!(size('J'), 814_664, "Unassigned");
 
-    // What each IANA table could be compared on: every code point but its
-    // UNASSIGNED ones. The second number is how many of those have been
-    // given a character since, which is why they are left out: the table
-    // has nothing to say about them.
-    assert_eq!(iana_compared, [249_769, 277_021, 277_575]);
-    assert_eq!(iana_assigned_since, [49_679, 22_427, 21_873]);
-    for (index, (expected, _)) in iana.iter().enumerate() {
+    // Reconcile the per-code-point comparisons with the independent range
+    // counts. The skipped part must account for every new assignment.
+    assert_eq!(
+        iana.each_ref().map(|t| t.assigned.compared),
+        [249_769, 277_021, 277_575]
+    );
+    assert_eq!(
+        iana.each_ref().map(|t| t.skipped.assigned()),
+        [49_679, 22_427, 21_873]
+    );
+    for entry in &iana {
+        let version = entry.version;
+        let then = &entry.table.counts;
+        let skipped = &entry.skipped;
+        let now = &idna2008.counts;
+        assert_eq!(entry.assigned.compared, then.assigned(), "{version}");
+        assert_eq!(skipped.total(), then.unassigned, "{version}");
         assert_eq!(
-            iana_compared[index] + expected.unassigned,
-            1_114_112,
-            "{}",
-            expected.version
+            entry.assigned.compared + skipped.total(),
+            CODE_POINTS,
+            "{version}"
         );
+        assert_eq!(skipped.unassigned, now.unassigned, "{version}");
+        assert_eq!(then.pvalid + skipped.pvalid, now.pvalid, "{version}");
+        assert_eq!(
+            then.disallowed + skipped.disallowed,
+            now.disallowed,
+            "{version}"
+        );
+        assert_eq!(skipped.contextj, 0, "{version}");
+        assert_eq!(skipped.contexto, 0, "{version}");
     }
 
+    let [v6, v11, v12] = &iana;
     record(
         "rfc5892_derived_property",
         &[
             ("unicode_version", &dataset.unicode_version()),
             ("code_points", &code_points),
             ("surrogates", &surrogates),
-            ("differences", &differences.len()),
+            ("idna2008_txt_compared", &unicode.compared),
+            ("idna2008_txt_differences", &unicode.differences),
+            ("rfc5892_derivation_compared", &derivation.compared),
+            ("rfc5892_derivation_differences", &derivation.differences),
+            ("differences", &differences),
             ("idna2008_txt_ranges", &idna2008.ranges),
             ("decided_by_exceptions", &decided(Branch::Exceptions)),
             (
@@ -924,15 +1018,45 @@ fn rfc5892_derived_property() {
             ("join_control", &size('H')),
             ("old_hangul_jamo", &size('I')),
             ("unassigned", &size('J')),
-            ("iana_6.3.0_rows", &IANA_TABLES[0].rows),
-            ("iana_6.3.0_compared", &iana_compared[0]),
-            ("iana_6.3.0_unassigned_skipped", &IANA_TABLES[0].unassigned),
-            ("iana_11.0.0_rows", &IANA_TABLES[1].rows),
-            ("iana_11.0.0_compared", &iana_compared[1]),
-            ("iana_11.0.0_unassigned_skipped", &IANA_TABLES[1].unassigned),
-            ("iana_12.0.0_rows", &IANA_TABLES[2].rows),
-            ("iana_12.0.0_compared", &iana_compared[2]),
-            ("iana_12.0.0_unassigned_skipped", &IANA_TABLES[2].unassigned),
+            ("iana_6.3.0_rows", &v6.table.ranges),
+            ("iana_6.3.0_assigned_compared", &v6.assigned.compared),
+            ("iana_6.3.0_assigned_differences", &v6.assigned.differences),
+            ("iana_6.3.0_unassigned_skipped", &v6.skipped.total()),
+            ("iana_6.3.0_still_unassigned", &v6.skipped.unassigned),
+            ("iana_6.3.0_assigned_since", &v6.skipped.assigned()),
+            ("iana_6.3.0_unassigned_to_pvalid", &v6.skipped.pvalid),
+            (
+                "iana_6.3.0_unassigned_to_disallowed",
+                &v6.skipped.disallowed,
+            ),
+            ("iana_11.0.0_rows", &v11.table.ranges),
+            ("iana_11.0.0_assigned_compared", &v11.assigned.compared),
+            (
+                "iana_11.0.0_assigned_differences",
+                &v11.assigned.differences,
+            ),
+            ("iana_11.0.0_unassigned_skipped", &v11.skipped.total()),
+            ("iana_11.0.0_still_unassigned", &v11.skipped.unassigned),
+            ("iana_11.0.0_assigned_since", &v11.skipped.assigned()),
+            ("iana_11.0.0_unassigned_to_pvalid", &v11.skipped.pvalid),
+            (
+                "iana_11.0.0_unassigned_to_disallowed",
+                &v11.skipped.disallowed,
+            ),
+            ("iana_12.0.0_rows", &v12.table.ranges),
+            ("iana_12.0.0_assigned_compared", &v12.assigned.compared),
+            (
+                "iana_12.0.0_assigned_differences",
+                &v12.assigned.differences,
+            ),
+            ("iana_12.0.0_unassigned_skipped", &v12.skipped.total()),
+            ("iana_12.0.0_still_unassigned", &v12.skipped.unassigned),
+            ("iana_12.0.0_assigned_since", &v12.skipped.assigned()),
+            ("iana_12.0.0_unassigned_to_pvalid", &v12.skipped.pvalid),
+            (
+                "iana_12.0.0_unassigned_to_disallowed",
+                &v12.skipped.disallowed,
+            ),
         ],
     );
 }

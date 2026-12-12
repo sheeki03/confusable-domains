@@ -84,13 +84,13 @@
 //! six, no character can get an odd embedding level, so nothing is
 //! reordered, moved or mirrored, and the result is the same either way.
 //!
-//! **Idempotence.** UTS #39 says that the skeleton of a skeleton is that
-//! skeleton. With the Unicode 17.0.0 data that fails for 13 characters,
-//! whose prototypes contain a character that has a prototype of its own:
+//! **Idempotence.** Applying [`internal_skeleton`] twice changes the result
+//! for 13 individual Unicode 17.0.0 characters. The final decomposition can
+//! introduce a character that would be mapped on the next pass:
 //! U+01C4 to U+01C6, U+048B, U+321D, U+FBA4, U+FBA5, U+FBB0, U+FBB1, U+FE81,
-//! U+FE82, U+FEF5 and U+FEF6. The functions apply the data once, as the
-//! definition says, and do not repeat until nothing changes. Do not rely on
-//! `skeleton(skeleton(x)) == skeleton(x)`.
+//! U+FE82, U+FEF5 and U+FEF6. This count does not apply to [`skeleton`] or
+//! [`bidi_skeleton`]: reordering alone can change an already displayed
+//! sequence. Compare skeletons of the original inputs, not repeated passes.
 //!
 //! # Details the definition leaves open
 //!
@@ -155,6 +155,8 @@ use icu_properties::{CodePointMapData, CodePointMapDataBorrowed, CodePointSetDat
 use unicode_bidi::{Level, ParagraphBidiInfo};
 
 use crate::dataset::Dataset;
+
+mod brackets;
 
 /// The direction of the context a string is displayed in: the d of
 /// bidiSkeleton(d, X) in UTS #39.
@@ -227,7 +229,10 @@ pub fn internal_skeleton(dataset: &Dataset, input: &str) -> String {
             None => prototypes.push(character),
         }
     }
-    nfd.normalize(&prototypes).into_owned()
+    match nfd.normalize(&prototypes) {
+        std::borrow::Cow::Borrowed(_) => prototypes,
+        std::borrow::Cow::Owned(normalized) => normalized,
+    }
 }
 
 /// The bidiSkeleton of UTS #39 section 4: the skeleton of `input` as it is
@@ -461,11 +466,12 @@ impl Properties {
     /// ICU4X's Bidi_Class. The paragraph is handed to it on its own, so the
     /// work done does not grow with the number of paragraphs in the input.
     fn reorder(&self, direction: Direction, paragraph: &str) -> Vec<Placed> {
-        let info = ParagraphBidiInfo::new_with_data_source(
+        let mut info = ParagraphBidiInfo::new_with_data_source(
             &self.bidi_class,
             paragraph,
             direction.paragraph_level(),
         );
+        brackets::resolve(&mut info, &self.bidi_class);
         // One level for each character, after rule L1.
         let levels = info.reordered_levels_per_char(0..paragraph.len());
         let characters: Vec<char> = paragraph.chars().collect();

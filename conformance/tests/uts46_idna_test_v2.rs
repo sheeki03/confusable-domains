@@ -6,9 +6,11 @@
 //! each, the source goes through ToUnicode and through ToASCII, and each
 //! result is compared with the file as its header prescribes:
 //!
-//! - where the file lists status codes, the operation must report an error;
-//! - where it lists none, the operation must succeed and its result must
-//!   equal the expected value exactly.
+//! - the operation must report an error if and only if the file lists
+//!   status codes;
+//! - successful results must equal the expected value exactly;
+//! - even on error, the ToUnicode string must match column 2, allowing
+//!   U+FFFD in the actual string as the header prescribes.
 //!
 //! The header says an implementation need only record that there is an
 //! error, not which, so status codes are not compared one by one.
@@ -20,8 +22,8 @@
 //!
 //! Hard assertions, all with exact counts:
 //!
-//! 1. The file has 6,391 tests. ToUnicode expects an error in 5,730 and a
-//!    value in 661. ToASCII expects an error in 5,842 and a value in 549.
+//! 1. The file has 6,391 tests. ToUnicode expects 5,730 errors and 661
+//!    successes. ToASCII expects 5,842 errors and 549 successes.
 //! 2. No test fails, in either column.
 //! 3. The kind of error agrees with the status codes. ToUnicode gives
 //!    `EmptyLabel` on exactly the tests whose only status code is `X4_2`
@@ -31,9 +33,9 @@
 //! 4. What the library adds to the `idna` crate is measured. Called
 //!    directly with the same settings, the crate's ToUnicode misses the
 //!    expected error on exactly 50 tests, the ones whose only status code is
-//!    `X4_2`. The library reports those 50 and differs from the crate on
-//!    nothing else: the same strings, and the same ToASCII results as the
-//!    crate with its own DNS length verification switched on.
+//!    `X4_2`. On 127 error rows the crate's ToUnicode string does not
+//!    match column 2. The library corrects both differences and otherwise
+//!    agrees, including ToASCII with the crate's DNS length check on.
 
 use conformance::idna_test_v2::{self, IdnaTest, IDNA_TEST_V2};
 use conformance::{read_source, record};
@@ -115,14 +117,14 @@ fn uts46_idna_test_v2() {
         .iter()
         .filter(|t| t.to_unicode_expects_error())
         .count();
-    let to_unicode_expect_value = tests.len() - to_unicode_expect_error;
+    let to_unicode_expect_success = tests.len() - to_unicode_expect_error;
     let to_ascii_expect_error = tests
         .iter()
         .filter(|t| t.to_ascii_n_expects_error())
         .count();
     let to_ascii_expect_value = tests.len() - to_ascii_expect_error;
     assert_eq!(to_unicode_expect_error, 5730);
-    assert_eq!(to_unicode_expect_value, 661);
+    assert_eq!(to_unicode_expect_success, 661);
     assert_eq!(to_ascii_expect_error, 5842);
     assert_eq!(to_ascii_expect_value, 549);
 
@@ -135,12 +137,14 @@ fn uts46_idna_test_v2() {
     let mut to_unicode_errors = Tally::default();
     let mut to_ascii_errors = Tally::default();
     let mut to_unicode_values_matched = 0;
+    let mut to_unicode_error_values_matched = 0;
     let mut to_ascii_values_matched = 0;
     let mut ill_formed_lines = Vec::new();
     let mut ill_formed_not_rejected = Vec::new();
     let mut checked_as_str = 0;
     // Against the idna crate called directly.
     let mut crate_alone_misses = Vec::new();
+    let mut crate_value_misses = Vec::new();
     let mut differences_from_crate = Vec::new();
 
     for test in &tests {
@@ -149,20 +153,23 @@ fn uts46_idna_test_v2() {
         let (unicode, unicode_result) = uts46::to_unicode_bytes(&source);
         let ascii_result = uts46::to_ascii_bytes(&source);
 
-        // 2. ToUnicode against the file.
-        match (test.to_unicode_expects_error(), unicode_result) {
-            (true, Err(error)) => to_unicode_errors.add(error),
-            (true, Ok(())) => to_unicode_failures.push(format!(
-                "line {line}: expected {:?}, got {unicode:?} without error",
-                test.to_unicode_status
-            )),
-            (false, Ok(())) if test.to_unicode.to_text().as_deref() == Some(unicode.as_str()) => {
-                to_unicode_values_matched += 1;
+        // 2. Check both columns even if one is wrong. Count a failing row once.
+        let value_matches = test.matches_to_unicode(&unicode);
+        let status_matches = unicode_result.is_err() == test.to_unicode_expects_error();
+        if value_matches {
+            to_unicode_values_matched += 1;
+            if test.to_unicode_expects_error() {
+                to_unicode_error_values_matched += 1;
             }
-            (false, result) => to_unicode_failures.push(format!(
-                "line {line}: expected {:?}, got {unicode:?} with {result:?}",
-                test.to_unicode
-            )),
+        }
+        if let Err(error) = unicode_result {
+            to_unicode_errors.add(error);
+        }
+        if !value_matches || !status_matches {
+            to_unicode_failures.push(format!(
+                "line {line}: expected {:?} with {:?}, got {unicode:?} with {unicode_result:?}",
+                test.to_unicode, test.to_unicode_status
+            ));
         }
 
         // 2. ToASCII against the file.
@@ -241,7 +248,12 @@ fn uts46_idna_test_v2() {
         } else if crate_unicode_result.is_ok() != unicode_result.is_ok() {
             differences_from_crate.push(format!("line {line}: ToUnicode error"));
         }
-        if crate_unicode != unicode {
+        if !test.matches_to_unicode(&crate_unicode) {
+            crate_value_misses.push(line);
+            if !test.to_unicode_expects_error() || !value_matches {
+                differences_from_crate.push(format!("line {line}: uncorrected ToUnicode string"));
+            }
+        } else if crate_unicode != unicode {
             differences_from_crate.push(format!("line {line}: ToUnicode string"));
         }
         if crate_ascii.ok().as_deref() != ascii_result.as_deref().ok() {
@@ -260,7 +272,8 @@ fn uts46_idna_test_v2() {
         "{} ToASCII failures: {to_ascii_failures:#?}",
         to_ascii_failures.len()
     );
-    assert_eq!(to_unicode_values_matched, 661);
+    assert_eq!(to_unicode_values_matched, 6391);
+    assert_eq!(to_unicode_error_values_matched, 5730);
     assert_eq!(to_ascii_values_matched, 549);
 
     // The two ill-formed sources, and the `str` entry points on the rest.
@@ -294,6 +307,11 @@ fn uts46_idna_test_v2() {
         50,
         "ToUnicode tests the idna crate alone misses: {crate_alone_misses:?}"
     );
+    assert_eq!(
+        crate_value_misses.len(),
+        127,
+        "ToUnicode strings the idna crate alone misses: {crate_value_misses:?}"
+    );
     assert!(
         differences_from_crate.is_empty(),
         "{differences_from_crate:#?}"
@@ -305,7 +323,12 @@ fn uts46_idna_test_v2() {
             ("unicode_version", &"17.0.0"),
             ("lines", &tests.len()),
             ("to_unicode_expect_error", &to_unicode_expect_error),
-            ("to_unicode_expect_value", &to_unicode_expect_value),
+            ("to_unicode_expect_success", &to_unicode_expect_success),
+            ("to_unicode_values_matched", &to_unicode_values_matched),
+            (
+                "to_unicode_error_values_matched",
+                &to_unicode_error_values_matched,
+            ),
             ("to_unicode_failures", &to_unicode_failures.len()),
             ("to_ascii_expect_error", &to_ascii_expect_error),
             ("to_ascii_expect_value", &to_ascii_expect_value),
@@ -327,6 +350,10 @@ fn uts46_idna_test_v2() {
             (
                 "idna_crate_alone_to_unicode_misses",
                 &crate_alone_misses.len(),
+            ),
+            (
+                "idna_crate_alone_to_unicode_value_misses",
+                &crate_value_misses.len(),
             ),
             (
                 "other_differences_from_idna_crate",

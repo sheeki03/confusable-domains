@@ -132,6 +132,9 @@
 //! IDNA2008 category of every code point. One is compiled into the crate.
 //! Another can be loaded at run time, after its minisign signature has
 //! been checked against a public key the caller supplies.
+//! The embedded data is verified once against [`dataset::RELEASE_PUBLIC_KEY`].
+//! For external data, also check compatibility with [`versions`] and enforce
+//! a minimum dataset version to guard against rollback.
 //!
 //! ```
 //! use confusable_domains::dataset::{Dataset, Idna2008Category};
@@ -239,8 +242,9 @@
 //!
 //! The code is under the GNU Affero General Public License, version 3
 //! only. The dataset compiled into the crate is derived from Unicode data
-//! files and is under the Unicode License v3. The crate's `LICENSE`,
-//! `NOTICE` and `LICENSES/Unicode-3.0.txt` files hold the texts.
+//! files and is under the Unicode License v3. Documentation is CC BY 4.0;
+//! code examples follow the code licence. See `LICENSE`, `NOTICE`,
+//! `LICENSES/CC-BY-4.0.txt` and `LICENSES/Unicode-3.0.txt`.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

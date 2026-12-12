@@ -315,8 +315,8 @@ pub struct MixedScriptLabel {
 ///
 /// The name is put in Normalization Form C and split at U+002E FULL STOP.
 /// In each label, every character whose Script property is neither `Common`
-/// nor `Inherited` counts with its script; digits, hyphens and combining
-/// marks therefore do not count. The property is Script, not
+/// nor `Inherited` counts with its script. ASCII digits and hyphens are
+/// Common, but a script-specific digit or mark counts. The property is Script, not
 /// Script_Extensions. A code point that is not assigned has the script
 /// `Unknown`, and that counts as a script.
 ///
@@ -334,6 +334,8 @@ pub struct MixedScriptLabel {
 /// assert_eq!(found.scripts, ["Cyrillic", "Latin"]);
 ///
 /// assert_eq!(mixed_script_label("www.paypal.com"), None);
+/// // U+0660 ARABIC-INDIC DIGIT ZERO has Script=Arabic.
+/// assert_eq!(mixed_script_label("a\u{660}").unwrap().scripts, ["Arabic", "Latin"]);
 /// ```
 pub fn mixed_script_label(host: &str) -> Option<MixedScriptLabel> {
     let normalized = ComposingNormalizerBorrowed::new_nfc().normalize(host);
@@ -449,20 +451,19 @@ fn ascii_lowercased(text: &str) -> std::borrow::Cow<'_, str> {
 /// assert!(!are_confusable(dataset, "github.com", "gitlab.com"));
 /// ```
 pub fn are_confusable(dataset: &Dataset, a: &str, b: &str) -> bool {
-    let a = ascii_lowercased(a);
-    let skeletons: Vec<String> = a.split('.').map(|label| skeleton(dataset, label)).collect();
-    has_label_skeletons(dataset, b, &skeletons)
-}
-
-/// Whether the labels of `name` (after ASCII lower-casing) have exactly the
-/// skeletons in `expected`, in order. The skeleton of a label is taken only
-/// if the label counts match and every label before it matched.
-fn has_label_skeletons(dataset: &Dataset, name: &str, expected: &[String]) -> bool {
-    name.bytes().filter(|&byte| byte == b'.').count() + 1 == expected.len()
-        && name.split('.').zip(expected).all(|(label, expected)| {
-            let label = ascii_lowercased(label);
-            skeleton(dataset, &label) == *expected
-        })
+    let mut right = b.split('.');
+    for left in a.split('.') {
+        let Some(other) = right.next() else {
+            return false;
+        };
+        if !left.eq_ignore_ascii_case(other)
+            && skeleton(dataset, &ascii_lowercased(left))
+                != skeleton(dataset, &ascii_lowercased(other))
+        {
+            return false;
+        }
+    }
+    right.next().is_none()
 }
 
 /// How a hostname resembles a known name. Part of a [`ConfusableMatch`].
@@ -557,17 +558,36 @@ pub fn confusable_match<'a, S: AsRef<str>>(
     host: &str,
     known: &'a [S],
 ) -> Option<ConfusableMatch<'a>> {
+    if known.is_empty() {
+        return None;
+    }
     let host = ascii_lowercased(host);
-    let skeletons: Vec<String> = host
-        .split('.')
-        .map(|label| skeleton(dataset, label))
-        .collect();
+    let dots = |name: &str| name.bytes().filter(|&b| b == b'.').count();
+    let host_dots = dots(&host);
+    let mut labels = None;
     for (index, entry) in known.iter().enumerate() {
         let entry = entry.as_ref();
         if entry.eq_ignore_ascii_case(&host) {
             continue;
         }
-        let kind = if has_label_skeletons(dataset, entry, &skeletons) {
+        // Don't allocate per label for names with different label counts.
+        // Reuse a skeleton only when a candidate reaches that label.
+        let same = dots(entry) == host_dots && {
+            let labels = labels.get_or_insert_with(|| {
+                host.split('.')
+                    .map(|label| (label, None))
+                    .collect::<Vec<_>>()
+            });
+            entry
+                .split('.')
+                .zip(labels.iter_mut())
+                .all(|(other, (label, cached))| {
+                    label.eq_ignore_ascii_case(other)
+                        || *cached.get_or_insert_with(|| skeleton(dataset, label))
+                            == skeleton(dataset, &ascii_lowercased(other))
+                })
+        };
+        let kind = if same {
             MatchKind::Skeleton
         } else if entry.len() >= ONE_EDIT_MIN_KNOWN_LEN
             && entry.len().abs_diff(host.len()) <= ONE_EDIT_MAX_LEN_DIFFERENCE
