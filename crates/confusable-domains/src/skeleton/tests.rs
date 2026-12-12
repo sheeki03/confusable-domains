@@ -245,6 +245,33 @@ fn the_plain_skeleton_does_not_take_its_direction_from_the_text() {
 }
 
 #[test]
+fn brackets_use_the_nearest_strong_character_across_isolates() {
+    // N0: the nearest strong character is alef, not the initial Latin a.
+    for inner in ["x", "\u{2066}x\u{2069}"] {
+        let text = format!("a\u{5d0}\u{2066}{inner}\u{2069}(\u{5d1})");
+        assert_eq!(bidi(Direction::LeftToRight, &text), "a(\u{5d1})x\u{5d0}");
+        assert_eq!(bidi(Direction::FirstStrong, &text), "a(\u{5d1})x\u{5d0}");
+        let nested = format!("\u{2066}{text}\u{2069}");
+        assert_eq!(bidi(Direction::RightToLeft, &nested), "a(\u{5d1})x\u{5d0}");
+    }
+}
+
+#[test]
+fn bracket_stack_overflow_discards_even_the_earlier_pairs_of_that_sequence() {
+    // BD16: at 64 unclosed openings the earlier (b) is no longer paired.
+    // Test the displayed text before prototype substitution.
+    for (count, tail) in [(63, "a(b)"), (64, "(a(b")] {
+        let input = format!("a(b){}", "(".repeat(count));
+        let steps = bidi_skeleton_steps(Direction::RightToLeft, &input);
+        assert_eq!(steps.mirrored, format!("{}{tail}", ")".repeat(count)));
+    }
+    // A child's overflow must not discard its parent's (b).
+    let nested = format!("a(b)\u{2066}{}\u{2069}", "(".repeat(64));
+    let steps = bidi_skeleton_steps(Direction::RightToLeft, &nested);
+    assert!(steps.mirrored.ends_with("a(b)"), "{steps:?}");
+}
+
+#[test]
 fn right_to_left_text_is_put_in_display_order() {
     for direction in DIRECTIONS {
         // Two Hebrew letters are displayed right to left in any context.

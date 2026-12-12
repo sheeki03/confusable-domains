@@ -18,7 +18,7 @@ commands:
   build-dataset [--out-dir <dir>] build the data file and the manifest
   check-dataset                   fail if the committed dataset is not a fresh build
   report                          write target/conformance/REPORT.md from what the suites recorded
-  check-release <tag>             fail unless the tag fits and the signatures and the key are there
+  check-release <tag>             check the tag, key and both detached signatures
   release-key                     print the public key that KEYS.md marks as in use
   release-notes <tag>             print the text that opens the notes of a release";
 

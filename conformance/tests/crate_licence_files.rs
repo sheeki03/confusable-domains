@@ -5,17 +5,14 @@
 //!
 //! A published crate holds only what is in its own directory. So that the
 //! package carries its licence texts and its notices, the crate directory
-//! has copies of three files of the repository root: `LICENSE`, `NOTICE`
-//! and `LICENSES/Unicode-3.0.txt`. A copy can fall behind. This test fails
-//! when one does.
+//! has copies of the four files listed in `COPIES`.
 //!
 //! Hard assertions:
 //!
-//! 1. Each of the three copies is byte for byte the file at the root.
+//! 1. Each copy is byte for byte the file at the root.
 //! 2. None of them is empty.
-//! 3. The crate's `LICENSES` directory holds the Unicode licence and
-//!    nothing else. The texts of the other licences in the repository are
-//!    for files that are not in the package.
+//! 3. The crate's `LICENSES` directory holds the licences for the Unicode
+//!    dataset and the documentation.
 //! 4. The Unicode licence text is the one pinned with the Unicode data
 //!    files, which the dataset's manifest names by its digest.
 
@@ -25,7 +22,12 @@ use conformance::{record, sources_dir};
 
 /// The files that are copied, relative to the repository root and to the
 /// crate directory alike.
-const COPIES: [&str; 3] = ["LICENSE", "NOTICE", "LICENSES/Unicode-3.0.txt"];
+const COPIES: [&str; 4] = [
+    "LICENSE",
+    "NOTICE",
+    "LICENSES/CC-BY-4.0.txt",
+    "LICENSES/Unicode-3.0.txt",
+];
 
 fn repository_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -73,7 +75,7 @@ fn crate_licence_files() {
         .filter(|name| !name.starts_with('.'))
         .collect();
     listed.sort();
-    assert_eq!(listed, ["Unicode-3.0.txt"]);
+    assert_eq!(listed, ["CC-BY-4.0.txt", "Unicode-3.0.txt"]);
 
     // 4. The same text as the one pinned with the Unicode data.
     let pinned = read(&sources_dir().join("unicode/LICENSE.txt"));

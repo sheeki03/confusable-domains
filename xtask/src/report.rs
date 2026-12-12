@@ -76,7 +76,7 @@ pub const SUITES: [Suite; 9] = [
     },
     Suite {
         name: "rfc5892_derived_property",
-        title: "RFC 5892: 1,114,112 code points vs Idna2008.txt and IANA tables, 0 differences",
+        title: "RFC 5892: 1,114,112 vs Idna2008.txt and derivation, assigned IANA subsets, 0 differences",
         stated: &[("code_points", "1,114,112"), ("differences", "0")],
     },
     Suite {
@@ -86,7 +86,7 @@ pub const SUITES: [Suite; 9] = [
     },
     Suite {
         name: "uts39_skeleton",
-        title: "UTS #39: 5,499/6,565 mappings, 0 failures, 13 non-idempotent",
+        title: "UTS #39: 5,499/6,565 mappings, 0 failures, 13 non-idempotent internal skeletons",
         stated: &[
             ("checked", "5,499"),
             ("mappings", "6,565"),
@@ -114,8 +114,8 @@ pub const SUITES: [Suite; 9] = [
     },
     Suite {
         name: "crate_licence_files",
-        title: "Licence files: 3 crate copies match root, 0 differences",
-        stated: &[("files", "3"), ("differences", "0")],
+        title: "Licence files: 4 crate copies match root, 0 differences",
+        stated: &[("files", "4"), ("differences", "0")],
     },
 ];
 
@@ -474,12 +474,68 @@ pub fn render(facts: &Facts, results: &[Recorded]) -> String {
 pub fn write(root: &Path) -> Result<String, String> {
     let dir = root.join(RESULTS_DIR);
     let results = read_results(&dir)?;
+    let document = fs::read_to_string(root.join("docs/conformance.md"))
+        .map_err(|e| format!("cannot read docs/conformance.md: {e}"))?;
+    check_document(&document, &results)?;
     let facts = facts(root)?;
     check(&facts, &results)?;
     let report = render(&facts, &results);
     let path = dir.join(REPORT_FILE);
     fs::write(&path, &report).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     Ok(report)
+}
+
+// The titles contain only a few counts. Do not report success when a stale
+// record lacks an entire check (for example, ToUnicode error displays).
+fn check_document(document: &str, results: &[Recorded]) -> Result<(), String> {
+    let expected = documented_results(document)?;
+    if expected.len() != SUITES.len() || results.len() != SUITES.len() {
+        return Err("suite count differs from docs/conformance.md".to_string());
+    }
+    for ((name, values), (suite, actual)) in expected.iter().zip(SUITES.iter().zip(results)) {
+        if name != suite.name || values != actual {
+            return Err(format!(
+                "{}: recorded results differ from docs/conformance.md; run `{RUN_SUITES}` again",
+                suite.name
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The blocks of `docs/conformance.md` that show what each suite records:
+/// the suite's name and its pairs, in the order of the document.
+///
+/// A block starts at a line that is `CONFORMANCE <suite>` and nothing more,
+/// and runs to the line that closes its code block. The suites hold the
+/// document to what they record, so these are the recorded counts.
+fn documented_results(document: &str) -> Result<Vec<(String, Recorded)>, String> {
+    let mut blocks = Vec::new();
+    let mut lines = document.lines();
+    while let Some(line) = lines.next() {
+        let Some(suite) = line.strip_prefix("CONFORMANCE ") else {
+            continue;
+        };
+        if suite.contains(' ') {
+            // The line that shows the format of a record.
+            continue;
+        }
+        let mut recorded = Recorded::new();
+        loop {
+            let Some(line) = lines.next() else {
+                return Err(format!("the block of {suite} is not closed"));
+            };
+            if line.starts_with("```") {
+                break;
+            }
+            let (key, value) = line
+                .split_once('=')
+                .ok_or_else(|| format!("the block of {suite} has a line that is not a pair"))?;
+            recorded.push((key.to_string(), value.to_string()));
+        }
+        blocks.push((suite.to_string(), recorded));
+    }
+    Ok(blocks)
 }
 
 #[cfg(test)]
@@ -495,39 +551,20 @@ mod tests {
         dir
     }
 
-    /// The blocks of `docs/conformance.md` that show what each suite records:
-    /// the suite's name and its pairs, in the order of the document.
-    ///
-    /// A block starts at a line that is `CONFORMANCE <suite>` and nothing more,
-    /// and runs to the line that closes its code block. The suites hold the
-    /// document to what they record, so these are the recorded counts.
-    fn documented_results(document: &str) -> Result<Vec<(String, Recorded)>, String> {
-        let mut blocks = Vec::new();
-        let mut lines = document.lines();
-        while let Some(line) = lines.next() {
-            let Some(suite) = line.strip_prefix("CONFORMANCE ") else {
-                continue;
-            };
-            if suite.contains(' ') {
-                // The line that shows the format of a record.
-                continue;
-            }
-            let mut recorded = Recorded::new();
-            loop {
-                let Some(line) = lines.next() else {
-                    return Err(format!("the block of {suite} is not closed"));
-                };
-                if line.starts_with("```") {
-                    break;
-                }
-                let (key, value) = line
-                    .split_once('=')
-                    .ok_or_else(|| format!("the block of {suite} has a line that is not a pair"))?;
-                recorded.push((key.to_string(), value.to_string()));
-            }
-            blocks.push((suite.to_string(), recorded));
-        }
-        Ok(blocks)
+    #[test]
+    fn a_partial_record_cannot_be_reported_as_a_pass() {
+        let mut results = documented();
+        let document = document();
+        check_document(&document, &results).unwrap();
+        let (index, _) = SUITES
+            .iter()
+            .enumerate()
+            .find(|(_, suite)| suite.name == "uts46_idna_test_v2")
+            .unwrap();
+        results[index].retain(|(key, _)| key != "to_unicode_error_values_matched");
+        assert!(check_document(&document, &results)
+            .unwrap_err()
+            .contains("uts46_idna_test_v2"));
     }
 
     fn document() -> String {
@@ -722,13 +759,13 @@ Suite `uts46_idna_test_v2`.
 ## Strict IDNA2008: ";
         assert!(report.starts_with(head), "{report}");
         let tail = "\
-## Licence files: 3 crate copies match root, 0 differences
+## Licence files: 4 crate copies match root, 0 differences
 
 Suite `crate_licence_files`.
 
 | Count | Value |
 |---|---|
-| `files` | 3 |
+| `files` | 4 |
 | `differences` | 0 |
 ";
         assert!(report.ends_with(tail), "{report}");

@@ -3,11 +3,9 @@
 This document says how to check that a dataset file is the one this project
 released: with the minisign command-line tool, and with the library.
 
-**The state today: no dataset release has been signed, and no release key has
-been published.** [KEYS.md](../KEYS.md) will carry the key from the first
-dataset release on. Until then there is no signature to verify, and sections
-2 to 4 describe what will apply. Section 6 says how the dataset in this
-repository can be checked now, without a signature.
+Dataset 1 and its manifest are signed. The commands below work on the four
+files in `crates/confusable-domains/data/` and on the corresponding files
+from a release. A signed file alone is not evidence of publication.
 
 ## 1. What a dataset release consists of
 
@@ -42,7 +40,7 @@ at its first step and creates nothing.
 ## 2. The key
 
 Signatures are made with [minisign](https://jedisct1.github.io/minisign/).
-The release key will be an **Ed25519** minisign key, and signatures will be in
+The [release key](../KEYS.md) is an **Ed25519** minisign key. Signatures use
 minisign's default mode for such a key, which is **prehashed**. Their files
 end in `.minisig`.
 
@@ -61,57 +59,46 @@ from a second place that `KEYS.md` names. Do not take it from the place the
 files came from: whoever can replace a file there can replace a key next to
 it.
 
-A minisign public key is one line of base64. In the commands below,
-`PUBLIC_KEY` stands for that line.
+Set `PUBLIC_KEY` to the base64 line of the pinned key. For example, from a
+trusted checkout, before changing to the directory with the files:
+
+```sh
+PUBLIC_KEY="$(cargo run -q -p xtask --locked -- release-key)"
+```
 
 ## 3. With the minisign command-line tool
 
-With the four files of a release in the current directory, three commands
-check them. The example is for dataset version 1.
-
-Check the signature of the data file:
-
-```sh
-minisign -V -H -P "$PUBLIC_KEY" \
-    -x confusable-domains-data-v1.txt.minisig \
-    -m confusable-domains-data-v1.txt
-```
-
-Check the signature of the manifest:
+With the four files in the current directory, run this block in Bash. It
+requires minisign with `-H` (prehashed signatures only), `shasum` and `jq`.
+The subshell stops on the first error. Do not use the data unless both
+signatures verify and the final line confirms the file and versions.
 
 ```sh
-minisign -V -H -P "$PUBLIC_KEY" \
-    -x confusable-domains-data-v1.manifest.json.minisig \
-    -m confusable-domains-data-v1.manifest.json
+(
+  set -euo pipefail
+  data=confusable-domains-data-v1.txt
+  manifest=confusable-domains-data-v1.manifest.json
+  for file in "$data" "$manifest"; do
+    minisign -V -H -P "$PUBLIC_KEY" -x "$file.minisig" -m "$file"
+  done
+  digest="$(shasum -a 256 "$data" | cut -d ' ' -f 1)"
+  bytes="$(wc -c < "$data" | tr -d ' ')"
+  jq -e --arg name "$data" --arg digest "$digest" --argjson size "$bytes" '
+    .provenance |
+    .data_file.name == $name and .data_file.sha256 == $digest and
+    .data_file.size == $size and .dataset_version == 1 and
+    .format_version == 1 and .unicode_version == "17.0.0"
+  ' "$manifest" >/dev/null
+  header="$(head -n 4 "$data")"
+  expected="$(jq -r '.provenance | "confusable-domains-data\nformat-version \(.format_version)\ndataset-version \(.dataset_version)\nunicode-version \(.unicode_version)"' "$manifest")"
+  test "$header" = "$expected"
+  echo "Verified $data and $manifest: $bytes bytes, SHA-256 $digest, matching versions"
+)
 ```
 
-Check that the manifest describes this data file:
-
-```sh
-shasum -a 256 confusable-domains-data-v1.txt
-```
-
-The options: `-V` verifies; `-H` requires the signature to be prehashed, as
-the library does; `-P` gives the public key; `-x` names the signature file;
-`-m` names the file that was signed.
-
-What to expect:
-
-- Each `minisign` command must end with exit status 0 and report that the
-  signature and the comment signature are verified. It also prints the
-  signature's trusted comment, which is signed too. With any other outcome,
-  do not use the file.
-- The digest that `shasum` prints must equal `provenance.data_file.sha256`
-  in the manifest, and the file's length in bytes must equal
-  `provenance.data_file.size`. On systems without `shasum`, `sha256sum`
-  prints the same digest.
-
-The versions of a dataset are in the first four lines of the data file, and
-the signature covers them. Read them there, not in the file name:
-
-```sh
-head -n 4 confusable-domains-data-v1.txt
-```
+The signature of the manifest authenticates its provenance statements. The
+checks after `minisign` bind those statements to this specific signed data
+file, rather than trusting a filename or accepting any two signed files.
 
 ## 4. With the library
 
@@ -198,15 +185,16 @@ the library does not make them:
   another key that carries the same identifier is rejected by the signature
   check itself, as `SignatureMismatch`.
 
-## 6. What can be checked today
+## 6. Reproduce the data and check the repository
 
-No release has been signed, so the dataset in this repository is checked by
-rebuilding it. The data file is derived mechanically from two Unicode files
+A signature does not establish that the build is reproducible. The data
+file is derived mechanically from two Unicode files
 that are pinned in `data/sources/` by their SHA-256 digests.
 
 ```sh
-cargo run -p xtask -- verify-sources
-cargo run -p xtask -- check-dataset
+cargo run -p xtask --locked -- verify-sources
+cargo run -p xtask --locked -- check-dataset
+cargo run -p xtask --locked -- check-release data-v1
 ```
 
 The first command fails if a file under `data/sources/` does not have the
@@ -216,9 +204,12 @@ committed files are the same, byte for byte. `data/SOURCES.md` gives the
 address each source file was published at, so the digests can be compared
 with the originals.
 
-The dataset compiled into the crate is that committed data file. When the
-library loads it with `Dataset::embedded()`, it checks no signature: the file
-is part of the crate's source and is trusted the way the code is.
+The third command checks the proposed tag, compares the packaged key with
+`KEYS.md` and authenticates both files. `Dataset::embedded()` verifies the
+data signature before the first parse using `dataset::RELEASE_PUBLIC_KEY`.
+This detects data substitution, not a change to the code and key together.
+The library's data loader does not verify the separate manifest; use
+section 3 for that.
 
 ## 7. Test keys
 

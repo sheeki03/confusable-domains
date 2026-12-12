@@ -8,4 +8,5 @@ license = "AGPL-3.0-only"
 publish = false
 
 [dependencies]
+minisign-verify = { workspace = true }
 sha2 = "0.10"

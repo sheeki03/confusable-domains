@@ -16,6 +16,7 @@ allow = [
     "Unicode-3.0",
 ]
 confidence-threshold = 0.9
+exceptions = [{ allow = ["CC-BY-4.0"], crate = "confusable-domains" }]
 
 [bans]
 multiple-versions = "warn"

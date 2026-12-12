@@ -137,6 +137,27 @@ fn is_skipped(test: &IdnaTest, markers: &Idna2008Markers) -> bool {
         .any(|&code_point| markers.is_marked(code_point))
 }
 
+// On a positive row the two expected forms give every spelling allowed
+// without mapping. A source may mix them label by label (e.g. ü.xn--tda),
+// but even the separators must match: only U+002E separates strict labels.
+fn source_is_canonical(test: &IdnaTest) -> bool {
+    fn labels(value: &TestString) -> impl Iterator<Item = &[u32]> {
+        value.code_points().split(|&cp| cp == u32::from('.'))
+    }
+
+    let mut unicode = labels(&test.to_unicode);
+    let mut ascii = labels(&test.to_ascii_n);
+    for label in labels(&test.source) {
+        let (Some(u), Some(a)) = (unicode.next(), ascii.next()) else {
+            return false;
+        };
+        if label != u && label != a {
+            return false;
+        }
+    }
+    unicode.next().is_none() && ascii.next().is_none()
+}
+
 #[test]
 fn idna2008_strict_subset() {
     let text = read_source(IDNA_TEST_V2);
@@ -255,12 +276,13 @@ fn idna2008_strict_subset() {
             )),
         }
 
-        // What no mapping costs: the source as it is written.
-        match validate(&test.source, &mut entry_point_mismatches) {
-            Ok(name) => {
+        let canonical = source_is_canonical(test);
+        match (
+            canonical,
+            validate(&test.source, &mut entry_point_mismatches),
+        ) {
+            (true, Ok(name)) => {
                 sources_valid_as_written += 1;
-                // A source that is valid without mapping is one of the two
-                // expected forms already, or a mix of them, and gives both.
                 if (name.unicode(), name.ascii()) != (unicode.as_str(), ascii.as_str()) {
                     differences.push(format!(
                         "line {line}: the source {:?} is valid and gave {name:?}, \
@@ -269,7 +291,15 @@ fn idna2008_strict_subset() {
                     ));
                 }
             }
-            Err(_) => sources_that_need_mapping += 1,
+            (false, Err(_)) => sources_that_need_mapping += 1,
+            (true, Err(error)) => differences.push(format!(
+                "line {line}: the source {:?} needs no mapping but was rejected: {error}",
+                test.source
+            )),
+            (false, Ok(name)) => differences.push(format!(
+                "line {line}: the source {:?} needs mapping but was accepted as {name:?}",
+                test.source
+            )),
         }
     }
 

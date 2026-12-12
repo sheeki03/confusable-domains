@@ -129,7 +129,7 @@ fn every_file_of_the_repository_has_a_row_in_the_licence_table() {
     for (path, expected) in [
         ("LICENSE", "none"),
         ("data/sources/unicode/LICENSE.txt", "none"),
-        ("crates/confusable-domains/README.md", "AGPL-3.0-only"),
+        ("crates/confusable-domains/README.md", "CC-BY-4.0"),
         ("README.md", "CC-BY-4.0"),
         ("fuzz/README.md", "CC-BY-4.0"),
         (

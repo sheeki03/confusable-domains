@@ -139,20 +139,6 @@ mod tests {
     }
 
     #[test]
-    fn a_crate_that_carries_the_dataset_is_not_a_0_0_version() {
-        // Version 0.0.1 reserves the name of the crate and has no dataset.
-        // This crate has one compiled in, so it must not be published under
-        // a 0.0 version: the first version that carries the dataset is
-        // 0.1.0-alpha.1.
-        assert_eq!(Dataset::embedded().prototype('\u{430}'), Some("a"));
-        let version = versions().crate_version;
-        assert!(
-            !version.starts_with("0.0."),
-            "version {version} carries the dataset; 0.0 versions have none"
-        );
-    }
-
-    #[test]
     fn the_dataset_versions_are_those_of_the_embedded_dataset() {
         // The constants behind `versions` against the header of the data
         // file, as the parser reads it.

@@ -61,6 +61,29 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - run: cargo test --workspace --locked
 
+  package:
+    name: Package, verify signatures and check licence files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9 # master
+        with:
+          toolchain: stable
+      - run: cargo package -p confusable-domains --locked
+      - name: Inspect the unpacked crate and verify the release files
+        shell: bash
+        run: |
+          package=(target/package/confusable-domains-*/)
+          for file in LICENSE NOTICE LICENSES/CC-BY-4.0.txt LICENSES/Unicode-3.0.txt; do
+            cmp "$file" "${package[0]}$file"
+          done
+          for file in crates/confusable-domains/{README.md,release.pub,data/*}; do
+            cmp "$file" "${package[0]}${file#crates/confusable-domains/}"
+          done
+          cargo test --locked -p confusable-domains --test dataset_signatures
+
   sources:
     name: Pinned sources match SHA256SUMS
     runs-on: ubuntu-latest
@@ -95,11 +118,11 @@ jobs:
           - suite: idna2008_strict_subset
             title: "Strict IDNA2008: 3,025 skipped, 3,366 kept (2,977 rejected, 389 accepted), 0 differences"
           - suite: rfc5892_derived_property
-            title: "RFC 5892: 1,114,112 code points vs Idna2008.txt and IANA tables, 0 differences"
+            title: "RFC 5892: 1,114,112 vs Idna2008.txt and derivation, assigned IANA subsets, 0 differences"
           - suite: rfc3492_punycode_samples
             title: "RFC 3492: 19 Punycode samples, 0 failures"
           - suite: uts39_skeleton
-            title: "UTS #39: 5,499/6,565 mappings, 0 failures, 13 non-idempotent"
+            title: "UTS #39: 5,499/6,565 mappings, 0 failures, 13 non-idempotent internal skeletons"
           - suite: unicode_version_lock
             title: "Unicode 17.0.0 version lock (ICU4X, dataset, unicode-bidi)"
           - suite: dataset_matches_sources
@@ -107,7 +130,7 @@ jobs:
           - suite: legacy_baseline_table
             title: "Legacy table: 89 baseline pairs vs dataset and UTS #46"
           - suite: crate_licence_files
-            title: "Licence files: 3 crate copies match root, 0 differences"
+            title: "Licence files: 4 crate copies match root, 0 differences"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

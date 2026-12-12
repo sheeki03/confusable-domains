@@ -32,8 +32,9 @@ failure is a bug in the library and never bad luck. Each target's file under
 
 Two statements that look like properties are not asserted, because they do
 not hold: `encode(decode(s)) == s`, since the Punycode decoder reads digits in
-either case; and `skeleton(skeleton(x)) == skeleton(x)`, which fails for 13
-characters of Unicode 17.0.0.
+either case; and skeleton idempotence. Even the internal skeleton changes
+on a second pass for 13 individual Unicode 17.0.0 characters. The public
+skeleton also reorders bidirectional text.
 
 ## Running them
 
@@ -81,7 +82,7 @@ list described below, the test of the corpus list in `xtask` fails.
 ## The committed corpus
 
 `fuzz/corpus/<target>/` holds the seed inputs each target starts from, which
-are also the inputs the required CI check replays. Every file in
+are also the inputs the deterministic CI check replays. Every file in
 `fuzz/corpus/<target>/` is checked by `fuzz/fuzz.sh replay` on every pull
 request.
 

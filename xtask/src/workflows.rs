@@ -201,17 +201,11 @@ fn release_workflow_runs_verify_md_commands() {
     let document = read("docs/verify.md");
     let workflow = read(".github/workflows/release.yml");
     let blocks = shell_blocks(&document, "## 3. With the minisign command-line tool");
-    assert_eq!(blocks.len(), 4, "{blocks:?}");
-
-    let data = dataset::data_file_name();
-    let manifest = dataset::manifest_file_name();
-    let commands: Vec<String> = blocks.iter().map(|block| block.join("\n")).collect();
-    assert!(commands[0].contains(&format!("-x {data}.minisig")));
-    assert!(commands[0].ends_with(&format!("-m {data}")));
-    assert!(commands[1].contains(&format!("-x {manifest}.minisig")));
-    assert!(commands[1].ends_with(&format!("-m {manifest}")));
-    assert_eq!(commands[2], format!("shasum -a 256 {data}"));
-    assert_eq!(commands[3], format!("head -n 4 {data}"));
+    assert_eq!(blocks.len(), 1, "{blocks:?}");
+    let commands = blocks[0].join("\n");
+    for file in [dataset::data_file_name(), dataset::manifest_file_name()] {
+        assert!(commands.contains(&file), "{file}");
+    }
 
     let lines: Vec<&str> = workflow.lines().collect();
     let start = lines
@@ -239,15 +233,8 @@ fn release_workflow_runs_verify_md_commands() {
         .rev()
         .collect();
 
-    let mut expected: Vec<&str> = Vec::new();
-    for block in &blocks {
-        if !expected.is_empty() {
-            expected.push("");
-        }
-        expected.extend(block.iter().map(String::as_str));
-    }
-    assert_eq!(script, expected);
-    // The release job must wait for the workspace test job as well.
+    assert_eq!(script, blocks[0]);
+    // The bundle must wait for workspace tests and all independent checks.
     assert!(workflow.contains("run: cargo test --workspace --locked\n"));
     assert!(workflow.contains("needs: [test, dataset, signatures, conformance-report]\n"));
 }

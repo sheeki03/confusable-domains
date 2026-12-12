@@ -31,7 +31,10 @@ confidence-threshold = 0.9
 # University of Illinois/NCSA Open Source License. It is linked into the fuzz
 # targets and never into the library. The licence is allowed for this crate
 # and for no other.
-exceptions = [{ allow = ["NCSA"], crate = "libfuzzer-sys" }]
+exceptions = [
+    { allow = ["NCSA"], crate = "libfuzzer-sys" },
+    { allow = ["CC-BY-4.0"], crate = "confusable-domains" },
+]
 
 [bans]
 multiple-versions = "warn"

@@ -11,7 +11,7 @@
 //! the test first proves that with `minisign-verify` itself, and only then
 //! asserts what [`Dataset::from_verified`] does with it.
 
-use confusable_domains::dataset::{Dataset, DatasetError, Idna2008Category};
+use confusable_domains::dataset::{Dataset, DatasetError, Idna2008Category, RELEASE_PUBLIC_KEY};
 use minisign_verify::{PublicKey, Signature};
 
 /// A small valid dataset: the signed payload.
@@ -55,6 +55,33 @@ fn raw_verify(data: &[u8], signature: &str, key: &str, allow_legacy: bool) -> bo
 /// The second line of a `.pub` file: the key itself.
 fn bare_key(file: &str) -> &str {
     file.lines().nth(1).expect("a key file has two lines")
+}
+
+#[test]
+fn release_signatures_authenticate_their_own_files_only() {
+    let data = include_bytes!("../data/confusable-domains-data-v1.txt");
+    let manifest = include_bytes!("../data/confusable-domains-data-v1.manifest.json");
+    let signature = include_str!("../data/confusable-domains-data-v1.txt.minisig");
+    let manifest_signature =
+        include_str!("../data/confusable-domains-data-v1.manifest.json.minisig");
+    let key = RELEASE_PUBLIC_KEY;
+    let verified = verify(data, signature, key).unwrap();
+    assert_eq!(&verified, Dataset::embedded());
+    assert!(raw_verify(manifest, manifest_signature, key, false));
+    assert!(!raw_verify(&manifest[1..], manifest_signature, key, false));
+    assert!(!raw_verify(manifest, signature, key, false));
+    assert_eq!(
+        verify(data, manifest_signature, key),
+        Err(DatasetError::SignatureMismatch)
+    );
+    assert_eq!(
+        verify(&data[1..], signature, key),
+        Err(DatasetError::SignatureMismatch)
+    );
+    assert_eq!(
+        verify(data, signature, KEY_A),
+        Err(DatasetError::KeyIdMismatch)
+    );
 }
 
 #[test]

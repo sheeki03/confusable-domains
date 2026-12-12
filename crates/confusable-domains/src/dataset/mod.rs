@@ -66,8 +66,14 @@ pub const MAX_PROTOTYPE_CODE_POINTS: usize = 32;
 /// The last code point.
 const MAX_CODE_POINT: u32 = 0x10FFFF;
 
-/// The dataset compiled into the crate.
+/// Ed25519 minisign public key for the dataset shipped with this crate.
+///
+/// This is a two-line `.pub` file, suitable for [`Dataset::from_verified`].
+/// Trust in this copy of the key depends on trust in the crate itself.
+pub const RELEASE_PUBLIC_KEY: &str = include_str!("../../release.pub");
+
 const EMBEDDED_DATA: &[u8] = include_bytes!("../../data/confusable-domains-data-v1.txt");
+const EMBEDDED_SIGNATURE: &str = include_str!("../../data/confusable-domains-data-v1.txt.minisig");
 
 /// The dataset version of [`EMBEDDED_DATA`], which is the number in its
 /// file name. `crate::versions` reports it without parsing the data, and a
@@ -160,17 +166,18 @@ pub struct Dataset {
 impl Dataset {
     /// The dataset compiled into the crate.
     ///
-    /// It is parsed the first time this is called and kept for the life of
-    /// the process.
+    /// The signature is verified against [`RELEASE_PUBLIC_KEY`] and the data
+    /// parsed once, on first use. This guards against accidental substitution
+    /// of the data, not against modification of the crate and its key together.
     ///
-    /// The embedded data is part of the crate's source and is trusted the way
-    /// the code is. No signature is checked here.
+    /// # Panics
+    ///
+    /// If the data compiled into this build is invalid or fails verification.
     pub fn embedded() -> &'static Dataset {
         static EMBEDDED: OnceLock<Dataset> = OnceLock::new();
         EMBEDDED.get_or_init(|| {
-            // Not input: these bytes are fixed when the crate is compiled,
-            // and a unit test parses them.
-            parse::parse(EMBEDDED_DATA).expect("the dataset compiled into the crate is valid")
+            Self::from_verified(EMBEDDED_DATA, EMBEDDED_SIGNATURE, RELEASE_PUBLIC_KEY)
+                .expect("the embedded dataset must be signed and valid")
         })
     }
 

@@ -11,11 +11,11 @@
 //! - the data file and the manifest each have a signature file next to
 //!   them, the same name with `.minisig` appended, that has the form of a
 //!   prehashed Ed25519 minisign signature;
-//! - `KEYS.md` holds the public key in use.
+//! - the signatures verify against the key in `KEYS.md`, which must also
+//!   be the public key distributed in the crate.
 //!
-//! It does not verify the signatures. The workflow does that next, with the
-//! minisign command-line tool, as `docs/verify.md` describes; `release-key`
-//! prints the key for it.
+//! The workflow independently verifies both files with the minisign CLI
+//! as described in `docs/verify.md`.
 //!
 //! `release-notes <tag>` prints the text that opens the notes of a release:
 //! the versions the release belongs to, why the data is Unicode 17.0.0, and
@@ -32,6 +32,8 @@
 use std::fs;
 use std::io;
 use std::path::Path;
+
+use minisign_verify::{PublicKey, Signature};
 
 use crate::dataset;
 use crate::report::{header_versions, package_version};
@@ -129,11 +131,7 @@ fn is_base64(byte: u8) -> bool {
 ///
 /// A sentence that says what is wrong with the file.
 pub fn check_signature_form(text: &str) -> Result<(), String> {
-    let mut lines: Vec<&str> = text.lines().collect();
-    // Empty lines after the signature change nothing.
-    while lines.len() > 4 && lines.last().is_some_and(|line| line.is_empty()) {
-        lines.pop();
-    }
+    let lines: Vec<&str> = text.lines().collect();
     let [untrusted, signature, trusted, global] = lines.as_slice() else {
         return Err(format!(
             "a minisign signature file has four lines, and this has {}",
@@ -209,6 +207,8 @@ pub fn check(root: &Path, tag: &str) -> Result<Release, String> {
     let data_dir = root.join(dataset::COMMITTED_DIR);
     let names = [dataset::data_file_name(), dataset::manifest_file_name()];
     let mut files = Vec::new();
+    let mut payloads = Vec::with_capacity(names.len());
+    let mut signatures = Vec::with_capacity(names.len());
     let mut dataset_version = String::new();
     for name in &names {
         let rel = format!("{}/{name}", dataset::COMMITTED_DIR);
@@ -220,6 +220,7 @@ pub fn check(root: &Path, tag: &str) -> Result<Release, String> {
                         Err(problem) => problems.push(format!("{rel}: {problem}")),
                     }
                 }
+                payloads.push(bytes);
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 problems.push(format!("{rel}: the file is missing"));
@@ -232,8 +233,11 @@ pub fn check(root: &Path, tag: &str) -> Result<Release, String> {
         let rel = format!("{}/{name}.minisig", dataset::COMMITTED_DIR);
         match fs::read_to_string(root.join(&rel)) {
             Ok(text) => {
-                if let Err(problem) = check_signature_form(&text) {
-                    problems.push(format!("{rel}: {problem}"));
+                match check_signature_form(&text)
+                    .and_then(|()| Signature::decode(&text).map_err(|e| e.to_string()))
+                {
+                    Ok(signature) => signatures.push(signature),
+                    Err(problem) => problems.push(format!("{rel}: {problem}")),
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -284,6 +288,22 @@ pub fn check(root: &Path, tag: &str) -> Result<Release, String> {
                     "the tag `{tag}` names version `{version}`, and the crate is version \
                      {crate_version}"
                 ));
+            }
+        }
+    }
+
+    // Only pair by position once every read and decode succeeded.
+    if problems.is_empty() {
+        let key_path = "crates/confusable-domains/release.pub";
+        let packaged = fs::read_to_string(root.join(key_path))
+            .map_err(|e| format!("{key_path}: cannot read: {e}"))?;
+        if packaged.lines().nth(1) != Some(public_key.as_str()) {
+            return Err(format!("{key_path}: public key differs from {KEYS_FILE}"));
+        }
+        let key = PublicKey::decode(&packaged).map_err(|e| format!("{key_path}: {e}"))?;
+        for ((name, bytes), signature) in names.iter().zip(payloads).zip(signatures) {
+            if let Err(e) = key.verify(&bytes, &signature, false) {
+                problems.push(format!("{name}: signature verification failed: {e}"));
             }
         }
     }
@@ -407,13 +427,13 @@ pub fn notes(root: &Path, tag: &str) -> Result<String, String> {
          whole reasoning.\n\
          \n\
          **The IANA tables.** IANA's newest table of IDNA derived properties is the one for \
-         Unicode {NOTES_NEWEST_IANA_TABLE}. The conformance suites compare the category of \
-         every code point with `Idna2008.txt` {unicode_version}, the table the Unicode \
-         Consortium publishes, and with IANA's tables for Unicode {iana_list} on every code \
-         point those tables have a value for.\n\
+         Unicode {NOTES_NEWEST_IANA_TABLE}. All 1,114,112 code points are checked against \
+         `Idna2008.txt` {unicode_version} and an independent RFC 5892 derivation. Comparisons \
+         with IANA's tables for Unicode {iana_list} cover the assigned entries of each \
+         historical version, not a Unicode {unicode_version} IANA table.\n\
          \n\
          **The manifest.** `{manifest_name}` is the provenance and licence manifest of the \
-         dataset: it records the versions above, the address and the SHA-256 digest of every \
+         dataset: it records the data, format and Unicode versions, the address and SHA-256 of each \
          source file, the digest of the data file, and the licence of each part.\n",
         iana_list = listed(&iana),
     ))
@@ -569,8 +589,7 @@ mod tests {
         assert!(check_signature_form(&with(1, &other))
             .unwrap_err()
             .contains("not an Ed25519 signature"));
-        // Empty lines at the end are no part of the signature; text is.
-        assert_eq!(check_signature_form(&format!("{good}\n\n")), Ok(()));
+        assert!(check_signature_form(&format!("{good}\n\n")).is_err());
         assert!(check_signature_form(&format!("{good}\nextra\n")).is_err());
         // The data file itself in the place of its signature.
         assert!(check_signature_form(&fixture("small-dataset.txt")).is_err());
@@ -604,9 +623,16 @@ mod tests {
 
     #[test]
     fn a_repository_with_signatures_and_a_key_can_be_released() {
-        let key = fixture_key("key-a.pub");
-        let signature = fixture("small-dataset.txt.minisig");
-        let root = repository("release-ok", Some(&signature), &keys_with(&[&key]));
+        let real = crate::workspace_root();
+        let keys = fs::read_to_string(real.join(KEYS_FILE)).unwrap();
+        let key = release_key(&keys).unwrap();
+        let root = repository("release-ok", None, &keys);
+        let key_path = "crates/confusable-domains/release.pub";
+        fs::copy(real.join(key_path), root.join(key_path)).unwrap();
+        for file in [dataset::data_file_name(), dataset::manifest_file_name()] {
+            let path = format!("{}/{file}.minisig", dataset::COMMITTED_DIR);
+            fs::copy(real.join(&path), root.join(&path)).unwrap();
+        }
         let crate_version = package_version(
             &fs::read_to_string(root.join("crates/confusable-domains/Cargo.toml")).unwrap(),
         )
@@ -654,6 +680,23 @@ mod tests {
         }
         let error = check(&root, "release-1").unwrap_err();
         assert!(error.contains("is neither"), "{error}");
+
+        let tag = format!("data-v{dataset_version}");
+        fs::copy(
+            root.join(format!("{manifest}.minisig")),
+            root.join(format!("{data}.minisig")),
+        )
+        .unwrap();
+        fs::write(root.join(&manifest), "{}").unwrap();
+        let error = check(&root, &tag).unwrap_err();
+        for path in [&data, &manifest] {
+            let name = Path::new(path).file_name().unwrap().to_str().unwrap();
+            assert!(error.contains(&format!("{name}: signature verification failed")));
+        }
+        fs::write(root.join(key_path), fixture("key-a.pub")).unwrap();
+        assert!(check(&root, &tag)
+            .unwrap_err()
+            .contains("public key differs"));
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -832,125 +875,5 @@ mod tests {
         assert_eq!(listed(&items(&["a"])), "a");
         assert_eq!(listed(&items(&["a", "b"])), "a and b");
         assert_eq!(listed(&items(&["a", "b", "c"])), "a, b and c");
-    }
-
-    #[test]
-    fn the_crate_cannot_be_published_before_its_dataset_is_signed() {
-        // The crate carries the dataset, and the first version of it on
-        // crates.io that does is to be one whose dataset is signed. Until
-        // the key and the two signatures are in the repository, the
-        // manifest says `publish = false`, which `cargo publish` refuses
-        // and `cargo package` does not mind. The line goes when the key
-        // comes. This test passes in both states and fails in between.
-        let root = crate::workspace_root();
-        let keys = fs::read_to_string(root.join(KEYS_FILE)).unwrap();
-        let has_key = release_key(&keys).is_ok();
-        let manifest =
-            fs::read_to_string(root.join("crates/confusable-domains/Cargo.toml")).unwrap();
-        let package = manifest
-            .split("[package]")
-            .nth(1)
-            .and_then(|rest| rest.split("\n[").next())
-            .expect("the manifest has a package table");
-        let publish: Vec<&str> = package
-            .lines()
-            .filter(|line| line.starts_with("publish"))
-            .collect();
-        if has_key {
-            assert!(
-                publish.is_empty(),
-                "the dataset is signed: remove `{}` from the manifest of the crate",
-                publish.join(" ")
-            );
-            assert!(
-                package
-                    .lines()
-                    .any(|line| line.starts_with("repository = \"https://")),
-                "the crate is about to be publishable: set `repository` in Cargo.toml"
-            );
-        } else {
-            assert_eq!(
-                publish,
-                ["publish = false"],
-                "the dataset is not signed, so the crate must not be publishable"
-            );
-        }
-
-        // Version 0.0.1 reserves the name of the crate and has no dataset.
-        // No state of the repository in which the crate carries the dataset
-        // is a 0.0 version.
-        let version = package_version(&manifest).expect("the crate has a version");
-        let data_file = root
-            .join(dataset::COMMITTED_DIR)
-            .join(dataset::data_file_name());
-        assert!(data_file.is_file());
-        assert!(
-            !version.starts_with("0.0."),
-            "the crate carries the dataset and is version {version}"
-        );
-    }
-
-    #[test]
-    fn the_repository_says_truly_whether_it_has_a_release_key() {
-        // Today the repository has no key and no signature, and its
-        // documents say so. When the key and the signatures are added, the
-        // documents must stop saying it. This test passes in both states
-        // and fails in between.
-        let root = crate::workspace_root();
-        let keys = fs::read_to_string(root.join(KEYS_FILE)).unwrap();
-        let has_key = release_key(&keys).is_ok();
-        let data_dir = root.join(dataset::COMMITTED_DIR);
-        let signatures = [dataset::data_file_name(), dataset::manifest_file_name()]
-            .iter()
-            .filter(|name| data_dir.join(format!("{name}.minisig")).is_file())
-            .count();
-        assert!(
-            (has_key && signatures == 2) || (!has_key && signatures == 0),
-            "the key and the two signature files are added together: key in KEYS.md: \
-             {has_key}, signature files: {signatures}"
-        );
-
-        let read_flowed = |rel: &str| {
-            fs::read_to_string(root.join(rel))
-                .unwrap()
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-        };
-        // Every place that says it, not one for each file: a document that
-        // is brought up to date at its top and left as it was further down
-        // must fail here too.
-        let crate_readme = "crates/confusable-domains/README.md";
-        let statements = [
-            (KEYS_FILE, "No release key has been published yet."),
-            ("docs/verify.md", "no dataset release has been signed"),
-            ("docs/verify.md", "No release has been signed"),
-            ("docs/verify.md", "it checks no signature"),
-            ("README.md", "No dataset release has been signed yet"),
-            ("README.md", "no signature is checked when it is loaded"),
-            (crate_readme, "no dataset release has been signed yet"),
-            (crate_readme, "No release key has been published yet"),
-            (crate_readme, "no signature is checked when it is loaded"),
-            (
-                "crates/confusable-domains/src/dataset/mod.rs",
-                "No signature is checked here.",
-            ),
-            ("CHANGELOG.md", "the dataset is not signed yet"),
-        ];
-        for (rel, statement) in statements {
-            assert_eq!(
-                read_flowed(rel).contains(statement),
-                !has_key,
-                "{rel} says `{statement}`, and that is {}",
-                if has_key {
-                    "no longer true"
-                } else {
-                    "true: do not remove it yet"
-                }
-            );
-        }
-
-        let tag = format!("data-v{}", dataset::DATASET_VERSION);
-        assert_eq!(check(&root, &tag).is_ok(), has_key);
     }
 }

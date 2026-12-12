@@ -1,19 +1,14 @@
 [package]
 name = "confusable-domains"
-version = "0.1.0-alpha.1"
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "IDN homograph and confusable-domain detection: UTS #46, strict IDNA2008 and UTS #39 skeletons over a versioned dataset derived from Unicode data"
-license = "AGPL-3.0-only AND Unicode-3.0"
+license = "AGPL-3.0-only AND Unicode-3.0 AND CC-BY-4.0"
 repository = "https://github.com/sheeki03/confusable-domains"
 keywords = ["idna", "unicode", "confusables", "homograph", "dns"]
 categories = ["internationalization", "network-programming", "text-processing"]
-include = ["/src/**", "/data/**", "/Cargo.toml", "/README.md", "/LICENSE", "/LICENSES/**", "/NOTICE"]
-# The dataset in data/ is not signed yet, and the first version on crates.io
-# that carries the dataset is to be one whose dataset is signed. This line
-# goes when the release key and the two signature files are added; a test of
-# xtask fails unless they change together.
-publish = false
+include = ["/src/**", "/data/**", "/release.pub", "/Cargo.toml", "/README.md", "/LICENSE", "/LICENSES/**", "/NOTICE"]
 
 [dependencies]
 icu_collections = { workspace = true }
@@ -22,5 +17,6 @@ icu_normalizer = { workspace = true }
 icu_properties = { workspace = true }
 icu_provider = { workspace = true }
 idna = { workspace = true }
+idna_adapter = { workspace = true }
 minisign-verify = { workspace = true }
 unicode-bidi = { workspace = true }
